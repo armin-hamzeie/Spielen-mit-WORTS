@@ -1,4 +1,4 @@
-# Konkurrenz (Spielen mit WORTS)
+# Frage.ir (Spielen mit WORTS)
 
 مسابقه زنده آلمانی برای ۱ تا ۵ نفر (PWA اندروید). NestJS + Next.js + PostgreSQL + Redis.
 

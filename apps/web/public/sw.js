@@ -1,5 +1,5 @@
 // Minimal service worker: makes the app installable and caches the app shell.
-const CACHE = 'worts-v2';
+const CACHE = 'worts-v3';
 self.addEventListener('install', (e) => {
   self.skipWaiting();
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['/offline.html', '/icons/icon-192.png'])));
@@ -34,10 +34,10 @@ self.addEventListener('push', (e) => {
   try {
     d = e.data ? e.data.json() : {};
   } catch {
-    d = { title: 'Konkurrenz', body: e.data ? e.data.text() : '' };
+    d = { title: 'Frage', body: e.data ? e.data.text() : '' };
   }
   e.waitUntil(
-    self.registration.showNotification(d.title || 'Konkurrenz', {
+    self.registration.showNotification(d.title || 'Frage', {
       body: d.body || '',
       icon: '/icons/icon-192.png',
       badge: '/icons/icon-192.png',
