@@ -1,6 +1,6 @@
 import clsx from 'clsx';
 
-/** App icon: two K's facing off with an orange lightning bolt between them. */
+/** App icon: two K's racing one behind the other, an orange lightning bolt between them, speed lines behind. */
 export function AppIcon({ size = 56, className }: { size?: number; className?: string }) {
   const k = 'M-78 -120h52v96l78-96h62l-88 104 92 136h-64l-66-102-14 16v86h-52z';
   return (
@@ -10,9 +10,13 @@ export function AppIcon({ size = 56, className }: { size?: number; className?: s
         <linearGradient id="ai-or" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stopColor="#ffc35c" /><stop offset="1" stopColor="#f58a12" /></linearGradient>
       </defs>
       <rect width="512" height="512" rx="116" fill="url(#ai-bg)" />
-      <g transform="translate(150 256) skewX(-8)"><path d={k} fill="#fff" /></g>
-      <g transform="translate(362 256) scale(-1 1) skewX(-8)"><path d={k} fill="#fff" /></g>
-      <path d="M282 92 206 268h52l-30 152 96-196h-54l38-132z" fill="url(#ai-or)" stroke="#3f3fb8" strokeWidth="12" strokeLinejoin="round" />
+      <g transform="translate(256 256) scale(0.86) translate(-256 -256)">
+        {/* speed lines: the first K is chasing the second */}
+        {[150, 205, 260, 315].map((y, i) => <rect key={y} x={18 + i * 6} y={y} width={40 - i * 6} height="12" rx="6" fill="#ffffff66" />)}
+        <g transform="translate(140 256) skewX(-14)"><path d={k} fill="#fff" /></g>
+        <g transform="translate(356 256) skewX(-14)"><path d={k} fill="#fff" /></g>
+        <path d="M282 92 206 268h52l-30 152 96-196h-54l38-132z" fill="url(#ai-or)" stroke="#3f3fb8" strokeWidth="12" strokeLinejoin="round" />
+      </g>
     </svg>
   );
 }
