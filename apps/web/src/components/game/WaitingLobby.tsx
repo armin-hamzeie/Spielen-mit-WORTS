@@ -16,7 +16,7 @@ export function WaitingLobby({ room, meId, code, isAdmin, onStart, starting, onK
   const [copied, setCopied] = useState(false);
   const origin = typeof location !== 'undefined' ? location.origin : '';
   const link = room.isPrivate && code ? `${origin}/join/${code}` : `${origin}/room/${room.id}`;
-  const shareText = `بیا با هم آلمانی بازی کنیم! 🎯\nاتاق «${room.name}» در Spielen mit WORTS${room.isPrivate && code ? `\nکد ورود: ${code}` : ''}\n${link}`;
+  const shareText = `بیا با هم آلمانی بازی کنیم! 🎯\nاتاق «${room.name}» در Konkurrenz${room.isPrivate && code ? `\nکد ورود: ${code}` : ''}\n${link}`;
 
   async function copy() {
     if (!code) return;
@@ -26,7 +26,7 @@ export function WaitingLobby({ room, meId, code, isAdmin, onStart, starting, onK
     setTimeout(() => setCopied(false), 1500);
   }
   async function share() {
-    if (navigator.share) await navigator.share({ title: 'Spielen mit WORTS', text: shareText }).catch(() => undefined);
+    if (navigator.share) await navigator.share({ title: 'Konkurrenz', text: shareText }).catch(() => undefined);
     else {
       await navigator.clipboard?.writeText(shareText).catch(() => undefined);
       toast('متن دعوت کپی شد', 'success');

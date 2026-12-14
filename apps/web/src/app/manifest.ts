@@ -3,8 +3,8 @@ import type { MetadataRoute } from 'next';
 export default function manifest(): MetadataRoute.Manifest {
   return {
     id: '/',
-    name: 'Spielen mit WORTS',
-    short_name: 'WORTS',
+    name: 'Konkurrenz – رقابت زنده آلمانی',
+    short_name: 'Konkurrenz',
     description: 'رقابت زنده آلمانی با دوستانت',
     lang: 'fa',
     dir: 'rtl',
