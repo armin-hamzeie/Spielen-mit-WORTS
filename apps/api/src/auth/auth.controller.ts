@@ -108,6 +108,7 @@ export class AuthController {
     return {
       id: u.id,
       phone: u.phone,
+      friendCode: u.friendCode,
       displayName: u.displayName,
       avatar: u.avatar,
       xp: u.xp,

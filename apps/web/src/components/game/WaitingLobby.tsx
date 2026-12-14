@@ -5,7 +5,8 @@ import { useState } from 'react';
 import { fa } from '@/lib/fa';
 import { MODE_INFO, TYPE_LABEL, type RoomState } from '@/lib/types';
 import { Avatar } from '../Avatar';
-import { ICopy, ICrown, IGlobe, ILock, IShare } from '../Icons';
+import { InviteFriendsSheet } from '../FriendPicker';
+import { ICopy, ICrown, IGlobe, ILock, IShare, IUserPlus } from '../Icons';
 import { useToast } from '../providers';
 import { LevelBadge, Spinner } from '../ui';
 
@@ -14,6 +15,9 @@ export function WaitingLobby({ room, meId, code, isAdmin, onStart, starting, onK
   const isHost = room.hostId === meId;
   const slots = Array.from({ length: room.settings.maxPlayers });
   const [copied, setCopied] = useState(false);
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const isPlayer = room.players.some((p) => p.id === meId);
+  const free = room.settings.maxPlayers - room.players.length;
   const origin = typeof location !== 'undefined' ? location.origin : '';
   const link = room.isPrivate && code ? `${origin}/join/${code}` : `${origin}/room/${room.id}`;
   const shareText = `بیا با هم آلمانی بازی کنیم! 🎯\nاتاق «${room.name}» در Konkurrenz${room.isPrivate && code ? `\nکد ورود: ${code}` : ''}\n${link}`;
@@ -63,17 +67,25 @@ export function WaitingLobby({ room, meId, code, isAdmin, onStart, starting, onK
               <ICopy size={18} /> {copied ? 'کپی شد ✓' : 'کپی کد'}
             </button>
             <button onClick={share} className="btn-primary py-2.5 text-sm">
-              <IShare size={18} /> دعوت دوستان
+              <IShare size={18} /> ارسال لینک
             </button>
           </div>
         </motion.div>
       )}
 
-      {!room.isPrivate && room.players.length < room.settings.maxPlayers && (
-        <button onClick={share} className="btn-white mx-auto mt-5 py-2.5 text-sm">
-          <IShare size={18} /> دعوت دوستان به این اتاق
-        </button>
+      {isPlayer && free > 0 && (
+        <div className="mt-5 flex justify-center gap-2">
+          <motion.button whileTap={{ scale: 0.96 }} onClick={() => setInviteOpen(true)} className="btn-white py-2.5 text-sm" data-invite-friends>
+            <IUserPlus size={18} /> دعوت از لیست دوستان
+          </motion.button>
+          {!room.isPrivate && (
+            <button onClick={share} className="btn-ghost py-2.5 text-sm" aria-label="ارسال لینک دعوت">
+              <IShare size={18} /> لینک
+            </button>
+          )}
+        </div>
       )}
+      <InviteFriendsSheet open={inviteOpen} onClose={() => setInviteOpen(false)} roomId={room.id} exclude={room.players.map((p) => p.id)} max={free} />
 
       <div className="mt-6 flex items-center justify-between">
         <h3 className="font-extrabold">بازیکن‌ها</h3>

@@ -13,6 +13,7 @@ const TABS = [
   { href: '/admin/users', label: 'کاربران' },
   { href: '/admin/questions', label: 'سوال‌ها' },
   { href: '/admin/words', label: 'بانک لغت' },
+  { href: '/admin/chats', label: 'چت‌ها' },
 ];
 
 /** Admin pages use the full width on desktop while staying usable on a phone. */

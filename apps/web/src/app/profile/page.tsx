@@ -4,7 +4,8 @@ import Link from 'next/link';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Avatar } from '@/components/Avatar';
 import { AvatarPicker } from '@/components/AvatarPicker';
-import { IBook, IEdit, IFlame, IGem, ILogout, IShield, ITrophy } from '@/components/Icons';
+import { IBook, IEdit, IFlame, IGem, IHistory, ILogout, IShield, ITrophy } from '@/components/Icons';
+import { PushSetting } from '@/components/PushSetting';
 import { useAuth, useToast } from '@/components/providers';
 import { Header, Screen, Segmented, Sheet, Spinner, Toggle } from '@/components/ui';
 import { api, errMsg } from '@/lib/api';
@@ -96,12 +97,22 @@ export default function Profile() {
         <span className="text-slate-300">←</span>
       </Link>
 
+      <Link href="/history" className="card mx-5 mt-4 flex items-center gap-3 p-4">
+        <span className="grid size-12 place-items-center rounded-2xl bg-brand-50 text-brand-600"><IHistory /></span>
+        <div className="flex-1">
+          <p className="font-extrabold">تاریخچه بازی‌ها</p>
+          <p className="text-xs text-slate-500">نتیجه‌ها و مرور هوشمند بازی‌های قبلی</p>
+        </div>
+        <span className="text-slate-300">←</span>
+      </Link>
+
       <div className="card mx-5 mt-4 p-4">
         <p className="mb-3 text-sm font-bold text-slate-600">سطح من (برای چالش روزانه)</p>
         <Segmented layoutId="pf-level" value={me.preferredLevel} onChange={setLevel} options={LEVELS.map((l) => ({ value: l, label: <span className="de">{l}</span> }))} />
       </div>
 
       <SoundSetting />
+      <PushSetting />
 
       <button onClick={logout} className="mx-5 mt-4 flex items-center justify-center gap-2 rounded-2xl glass py-3.5 font-bold text-white/90">
         <ILogout size={18} /> خروج از حساب

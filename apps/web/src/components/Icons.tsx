@@ -28,6 +28,11 @@ export const IRefresh = (p: P) => (<svg {...base(p)}><path d="M21 12a9 9 0 1 1-3
 export const IUsers = (p: P) => (<svg {...base(p)}><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6.5 6.5 0 0 1 3.5 6" /></svg>);
 export const IEdit = (p: P) => (<svg {...base(p)}><path d="M4 20h4L19 9l-4-4L4 16v4Z" /></svg>);
 export const ITrash = (p: P) => (<svg {...base(p)}><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" /></svg>);
+export const IChat = (p: P) => (<svg {...base(p)}><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.9A8 8 0 1 1 21 12Z" /><path d="M8.5 11h.01M12 11h.01M15.5 11h.01" strokeWidth={2.6} /></svg>);
+export const ISend = (p: P) => (<svg {...base(p)}><path d="M20 4 3 11l7 2.5L12.5 21 20 4Z" /><path d="m10 13.5 4-4" /></svg>);
+export const IUserPlus = (p: P) => (<svg {...base(p)}><circle cx="9" cy="8" r="4" /><path d="M2 21a7 7 0 0 1 14 0M19 8v6M16 11h6" /></svg>);
+export const IBell = (p: P) => (<svg {...base(p)}><path d="M6 8a6 6 0 1 1 12 0c0 7 3 8 3 8H3s3-1 3-8" /><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0" /></svg>);
+export const IChecks = (p: P) => (<svg {...base(p)}><path d="m2 12.5 4.5 4.5L15 8.5M11 16.5l.5.5L22 6.5" /></svg>);
 export const ICrown = (p: P) => (
   <svg width={p.size ?? 32} height={p.size ?? 32} viewBox="0 0 32 24" className={p.className}>
     <path d="M2 6l7 6 7-10 7 10 7-6-3 16H5L2 6Z" fill="url(#cg)" stroke="#c96f00" strokeWidth="1.2" strokeLinejoin="round" />

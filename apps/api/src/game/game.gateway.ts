@@ -6,6 +6,7 @@ import { config } from '../config';
 import { SessionsService } from '../auth/sessions.service';
 import { blockedReason, isAdmin, UsersService } from '../auth/users.service';
 import type { User } from '../db/schema';
+import { ChatService, MAX_MESSAGE } from '../social/chat.service';
 import { GameService } from './game.service';
 import { PresenceService } from './presence.service';
 import { RealtimeService } from './realtime.service';
@@ -24,6 +25,8 @@ function parseCookie(header: string): Record<string, string> {
 type AuthedSocket = Socket & { data: { user: User; isAdmin: boolean } };
 
 const roomRef = z.object({ roomId: z.string().uuid(), code: z.string().regex(/^\d{4}$/).optional() });
+const chatSend = z.object({ conversationId: z.string().uuid(), body: z.string().min(1).max(MAX_MESSAGE * 2), clientId: z.string().regex(/^[\w-]{6,64}$/).optional() });
+const chatRef = z.object({ conversationId: z.string().uuid(), messageId: z.number().int().min(0).optional() });
 const answerSchema = z.object({ roomId: z.string().uuid(), index: z.number().int().min(0).max(100), choice: z.number().int().min(-1).max(10) });
 
 /** Turns thrown HTTP errors into `{ error }` acks the client can show. */
@@ -56,6 +59,7 @@ export class GameGateway implements OnGatewayInit, OnGatewayConnection, OnGatewa
     private readonly users: UsersService,
     private readonly game: GameService,
     private readonly presence: PresenceService,
+    private readonly chat: ChatService,
   ) {}
 
   afterInit(server: Server) {
@@ -143,6 +147,29 @@ export class GameGateway implements OnGatewayInit, OnGatewayConnection, OnGatewa
       const { roomId, index, choice } = answerSchema.parse(body);
       return this.game.answer(s.data.user.id, roomId, index, choice);
     });
+  }
+
+  // ── chat ──
+
+  @SubscribeMessage('chat:send')
+  chatSend(@ConnectedSocket() s: AuthedSocket, @MessageBody() body: unknown) {
+    return ack(() => {
+      const d = chatSend.parse(body);
+      return this.chat.send(s.data.user, s.data.isAdmin, d.conversationId, d.body, d.clientId);
+    });
+  }
+
+  @SubscribeMessage('chat:read')
+  chatRead(@ConnectedSocket() s: AuthedSocket, @MessageBody() body: unknown) {
+    return ack(() => {
+      const d = chatRef.parse(body);
+      return this.chat.markRead(s.data.user.id, d.conversationId, d.messageId ?? 0);
+    });
+  }
+
+  @SubscribeMessage('chat:typing')
+  chatTyping(@ConnectedSocket() s: AuthedSocket, @MessageBody() body: unknown) {
+    return ack(() => this.chat.typing(s.data.user, chatRef.parse(body).conversationId));
   }
 
   @SubscribeMessage('time')

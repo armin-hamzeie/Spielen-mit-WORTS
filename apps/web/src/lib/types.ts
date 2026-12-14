@@ -20,6 +20,7 @@ export const MODE_INFO: Record<GameMode, { label: string; desc: string; icon: st
 export interface Me {
   id: string;
   phone: string;
+  friendCode: string | null;
   displayName: string | null;
   avatar: string;
   xp: number;
@@ -139,4 +140,78 @@ export interface Review {
   avgTimeMs: number;
   roomAvgPercent: number | null;
   insights: string[];
+}
+
+// ───────────── social ─────────────
+
+export interface Friend {
+  id: string;
+  displayName: string;
+  avatar: string;
+  xp: number;
+  online: boolean;
+  inGame: boolean;
+  lastSeenAt: string;
+}
+
+export interface ChatMessage {
+  id: number;
+  conversationId: string;
+  senderId: string;
+  body: string;
+  deleted: boolean;
+  clientId: string | null;
+  createdAt: string;
+  /** client-only: still sending / failed to send */
+  pending?: boolean;
+  failed?: boolean;
+}
+
+export interface ChatMember {
+  id: string;
+  displayName: string;
+  avatar: string;
+  lastReadId: number;
+  online: boolean;
+}
+
+export interface ChatDetail {
+  id: string;
+  kind: 'ROOM' | 'DIRECT';
+  roomId: string | null;
+  title: string | null;
+  isMember: boolean;
+  canSend: boolean;
+  members: ChatMember[];
+  messages: ChatMessage[];
+  hasMore: boolean;
+}
+
+export interface ChatListItem {
+  id: string;
+  kind: 'ROOM' | 'DIRECT';
+  roomId: string | null;
+  title: string | null;
+  unread: number;
+  updatedAt: string;
+  members: { id: string; displayName: string; avatar: string; online: boolean }[];
+  lastMessage: { id: number; senderId: string; body: string; deleted: boolean; createdAt: string } | null;
+}
+
+export interface ChatEvent {
+  conversationId: string;
+  kind: 'ROOM' | 'DIRECT';
+  title: string | null;
+  roomId: string | null;
+  message: ChatMessage;
+}
+
+export interface RoomInvite {
+  roomId: string;
+  roomName: string;
+  level: Level;
+  mode: GameMode;
+  isPrivate: boolean;
+  from: { id: string; displayName: string; avatar: string };
+  at: number;
 }

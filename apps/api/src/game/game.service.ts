@@ -7,6 +7,7 @@ import { DB, Db } from '../db/db';
 import { AnswerRecord, Level, QuestionSnapshot, RoomSettings, rooms, User } from '../db/schema';
 import { QuestionBankService } from '../questions/question-bank.service';
 import { toPublic } from '../auth/users.service';
+import { ChatService } from '../social/chat.service';
 import { PresenceService } from './presence.service';
 import { RealtimeService } from './realtime.service';
 import { ResultsService } from './results.service';
@@ -35,6 +36,7 @@ export class GameService implements OnApplicationBootstrap {
     private readonly rt: RealtimeService,
     private readonly presence: PresenceService,
     private readonly results: ResultsService,
+    private readonly chat: ChatService,
   ) {}
 
   // ───────────────────────── infrastructure ─────────────────────────
@@ -267,6 +269,7 @@ export class GameService implements OnApplicationBootstrap {
     };
     await this.save(room);
     await this.redis.multi().sadd('rooms:live', room.id).set(`userroom:${user.id}`, room.id).exec();
+    await this.chat.addRoomMember(room.id, room.name, user.id);
     this.rt.joinRoom(user.id, room.id);
     this.lobbyChanged();
     return this.publicRoom(room, { id: user.id, isAdmin: false });
@@ -306,7 +309,8 @@ export class GameService implements OnApplicationBootstrap {
         if (!opts.isAdmin) throw new ConflictException({ message: 'بازی این اتاق شروع شده است', code: 'STARTED' });
         spectator = true;
       } else {
-        if (room.isPrivate && !opts.isAdmin && opts.code !== room.code) {
+        const invited = room.isPrivate && (await this.redis.sismember(`room:${roomId}:invited`, user.id));
+        if (room.isPrivate && !opts.isAdmin && !invited && opts.code !== room.code) {
           throw new ForbiddenException({ message: 'کد اتاق اشتباه است', code: 'BAD_CODE' });
         }
         if (room.players.length >= room.settings.maxPlayers) {
@@ -316,6 +320,7 @@ export class GameService implements OnApplicationBootstrap {
           room.players.push(this.player(user));
           await this.save(room);
           await this.redis.set(`userroom:${user.id}`, room.id);
+          await this.chat.addRoomMember(room.id, room.name, user.id);
           this.lobbyChanged();
           this.presence.changed();
         }

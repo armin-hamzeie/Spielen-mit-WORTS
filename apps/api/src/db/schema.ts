@@ -1,4 +1,6 @@
 import {
+  bigint,
+  bigserial,
   boolean,
   index,
   integer,
@@ -45,10 +47,12 @@ export const users = pgTable(
     bestStreak: integer('best_streak').notNull().default(0),
     /** YYYY-MM-DD (Europe/Berlin) of the last finished daily challenge */
     lastDailyDate: text('last_daily_date'),
+    /** 6-digit code others type to add this user as a friend */
+    friendCode: text('friend_code'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [uniqueIndex('users_phone_idx').on(t.phone)],
+  (t) => [uniqueIndex('users_phone_idx').on(t.phone), uniqueIndex('users_friend_code_idx').on(t.friendCode)],
 );
 
 /** Hand-written questions (grammar, custom vocab...). */
@@ -193,3 +197,95 @@ export const appMeta = pgTable('app_meta', {
   key: text('key').primaryKey(),
   value: text('value').notNull(),
 });
+
+// ───────────────────────── social: friends, chats, push ─────────────────────────
+
+/** Friendship is mutual: adding by code writes both directions. */
+export const friendships = pgTable(
+  'friendships',
+  {
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    friendId: uuid('friend_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.friendId] }), index('friendships_friend_idx').on(t.friendId)],
+);
+
+export const conversationKindEnum = pgEnum('conversation_kind', ['ROOM', 'DIRECT']);
+
+/** A chat: one per multiplayer room (kept after the room closes) or one per pair of friends. */
+export const conversations = pgTable(
+  'conversations',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    kind: conversationKindEnum('kind').notNull(),
+    roomId: uuid('room_id').references(() => rooms.id, { onDelete: 'set null' }),
+    /** "<smaller user id>:<larger user id>" for direct chats */
+    directKey: text('direct_key'),
+    title: text('title'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+    lastMessageAt: timestamp('last_message_at', { withTimezone: true }),
+  },
+  (t) => [
+    uniqueIndex('conversations_room_idx').on(t.roomId),
+    uniqueIndex('conversations_direct_idx').on(t.directKey),
+    index('conversations_last_idx').on(t.lastMessageAt),
+  ],
+);
+
+export const conversationMembers = pgTable(
+  'conversation_members',
+  {
+    conversationId: uuid('conversation_id')
+      .notNull()
+      .references(() => conversations.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    /** id of the last message this member has seen */
+    lastReadId: bigint('last_read_id', { mode: 'number' }).notNull().default(0),
+    joinedAt: timestamp('joined_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.conversationId, t.userId] }), index('conversation_members_user_idx').on(t.userId)],
+);
+
+export const messages = pgTable(
+  'messages',
+  {
+    id: bigserial('id', { mode: 'number' }).primaryKey(),
+    conversationId: uuid('conversation_id')
+      .notNull()
+      .references(() => conversations.id, { onDelete: 'cascade' }),
+    senderId: uuid('sender_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    body: text('body').notNull(),
+    /** client-generated id so a resend after a network blip is not stored twice */
+    clientId: text('client_id'),
+    deleted: boolean('deleted').notNull().default(false),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('messages_conv_idx').on(t.conversationId, t.id), uniqueIndex('messages_client_idx').on(t.senderId, t.clientId)],
+);
+
+/** Web Push subscriptions (one per installed browser/device). */
+export const pushSubscriptions = pgTable(
+  'push_subscriptions',
+  {
+    endpoint: text('endpoint').primaryKey(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    p256dh: text('p256dh').notNull(),
+    auth: text('auth').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('push_subscriptions_user_idx').on(t.userId)],
+);
+
+export type Conversation = typeof conversations.$inferSelect;
+export type Message = typeof messages.$inferSelect;
