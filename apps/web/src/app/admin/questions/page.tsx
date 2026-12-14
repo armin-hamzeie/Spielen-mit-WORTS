@@ -1,7 +1,7 @@
 'use client';
 import clsx from 'clsx';
 import { useCallback, useEffect, useState } from 'react';
-import { AdminShell, fieldBase, inputCls, Pager } from '@/components/admin/AdminShell';
+import { AdminShell, fieldBase, inputCls, Pager, useCanManage } from '@/components/admin/AdminShell';
 import { CsvImportSheet } from '@/components/admin/CsvImportSheet';
 import { BidiText } from '@/components/BidiText';
 import { IEdit, IPlus, ITrash } from '@/components/Icons';
@@ -11,7 +11,7 @@ import { api, errMsg } from '@/lib/api';
 import { fa } from '@/lib/fa';
 import { LEVELS, TYPE_LABEL, type Level, type QuestionType } from '@/lib/types';
 
-interface Q { id: number; type: QuestionType; level: Level; prompt: string; options: string[]; correctIndex: number; explanation: string | null; active: boolean }
+interface Q { id: number; type: QuestionType; level: Level; prompt: string; options: string[]; correctIndex: number; explanation: string | null; active: boolean; createdByName?: string | null }
 const TYPES = Object.keys(TYPE_LABEL) as QuestionType[];
 const empty = (): Omit<Q, 'id'> => ({ type: 'GRAMMAR', level: 'A1', prompt: '', options: ['', '', '', ''], correctIndex: 0, explanation: '', active: true });
 
@@ -21,6 +21,7 @@ export default function QuestionsAdmin() {
   const [edit, setEdit] = useState<(Omit<Q, 'id'> & { id?: number }) | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const toast = useToast();
+  const canManage = useCanManage();
 
   const load = useCallback(() => {
     const qs = new URLSearchParams({ q: filters.q, level: filters.level, type: filters.type, page: String(filters.page) });
@@ -66,10 +67,11 @@ export default function QuestionsAdmin() {
               <LevelBadge level={q.level} />
               <span className="chip bg-slate-100 text-slate-600">{TYPE_LABEL[q.type]}</span>
               {!q.active && <span className="chip bg-slate-200 text-slate-600">غیرفعال</span>}
-              <span className="mr-auto flex gap-1">
+              {q.createdByName && <span className="text-slate-400">افزوده‌ی <bdi>{q.createdByName}</bdi></span>}
+              {canManage && <span className="mr-auto flex gap-1">
                 <button aria-label="ویرایش" className="grid size-8 place-items-center rounded-lg bg-brand-50 text-brand-600" onClick={() => setEdit({ ...q, explanation: q.explanation ?? '', options: [...q.options, '', '', ''].slice(0, 4) })}><IEdit size={16} /></button>
                 <button aria-label="حذف" className="grid size-8 place-items-center rounded-lg bg-rose-50 text-bad" onClick={() => remove(q.id)}><ITrash size={16} /></button>
-              </span>
+              </span>}
             </div>
             <p className="mt-2 font-extrabold"><BidiText text={q.prompt} /></p>
             <div className="mt-2 grid grid-cols-2 gap-1.5 text-sm">

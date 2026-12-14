@@ -1,4 +1,4 @@
-import { Body, Controller, ForbiddenException, Get, HttpCode, Inject, Ip, Patch, Post, Req, Res, HttpException, HttpStatus, UnauthorizedException, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, ForbiddenException, Get, HttpCode, Inject, Ip, Patch, Post, Req, Res, HttpException, HttpStatus, UnauthorizedException, UseGuards } from '@nestjs/common';
 import type { Response } from 'express';
 import type Redis from 'ioredis';
 import { createHash, randomInt, timingSafeEqual } from 'node:crypto';
@@ -9,7 +9,7 @@ import { config } from '../config';
 import { AuthedRequest, AuthGuard } from './auth.guard';
 import { normalizePhone, SmsService } from './sms.service';
 import { SessionsService } from './sessions.service';
-import { blockedReason, isAdmin, UsersService } from './users.service';
+import { blockedReason, canEditContent, isAdmin, UsersService } from './users.service';
 
 const phoneSchema = z.object({
   phone: z
@@ -20,7 +20,10 @@ const phoneSchema = z.object({
 const verifySchema = phoneSchema.extend({ code: z.string().regex(/^\d{4}$/) });
 const profileSchema = z.object({
   displayName: z.string().trim().min(2).max(24).optional(),
-  avatar: z.string().regex(/^[a-z-]+:[a-zA-Z0-9]{1,24}$/).optional(),
+  avatar: z
+    .string()
+    .regex(/^(?:[a-zA-Z-]+:[a-zA-Z0-9]{1,24}|photo:[0-9a-f]{32})$/)
+    .optional(),
 });
 
 class TooManyRequestsException extends HttpException {
@@ -100,7 +103,7 @@ export class AuthController {
       maxAge: config.sessionTtlSec * 1000,
       path: '/',
     });
-    return this.me({ user, isAdmin: isAdmin(user) } as AuthedRequest);
+    return this.me({ user, isAdmin: isAdmin(user), canEditContent: canEditContent(user) } as AuthedRequest);
   }
 
   @Get('me')
@@ -117,6 +120,8 @@ export class AuthController {
       gamesPlayed: u.gamesPlayed,
       preferredLevel: u.preferredLevel,
       isAdmin: req.isAdmin,
+      isEditor: !req.isAdmin && req.user.isEditor,
+      canEditContent: req.canEditContent,
       needsOnboarding: !u.displayName,
     };
   }
@@ -125,6 +130,8 @@ export class AuthController {
   @UseGuards(AuthGuard)
   async profile(@Req() req: AuthedRequest, @Body() body: unknown) {
     const patch = parse(profileSchema, body);
+    const photo = patch.avatar?.match(/^photo:([0-9a-f]{32})$/)?.[1];
+    if (photo && !(await this.users.ownsPhoto(req.user.id, photo))) throw new BadRequestException({ message: 'عکس پیدا نشد', code: 'BAD_AVATAR' });
     const user = await this.users.update(req.user.id, patch);
     return this.me({ ...req, user } as AuthedRequest);
   }

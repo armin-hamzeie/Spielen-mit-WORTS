@@ -58,6 +58,8 @@ export default function Onboarding() {
           <label htmlFor="name" className="text-sm font-bold text-slate-600">اسم نمایشی</label>
           <input
             id="name"
+            dir="auto"
+            autoComplete="nickname"
             value={name}
             maxLength={24}
             onChange={(e) => setName(e.target.value)}

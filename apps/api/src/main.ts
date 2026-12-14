@@ -31,6 +31,8 @@ async function bootstrap() {
   app.set('trust proxy', config.trustProxy);
   app.disable('x-powered-by');
   app.use(cookieParser());
+  // CSV imports and profile pictures are bigger than the 100 KB default
+  app.useBodyParser('json', { limit: '3mb' });
   app.setGlobalPrefix('api');
   app.enableCors({ origin: config.webOrigin, credentials: true });
   const io = new RedisIoAdapter(app);

@@ -6,6 +6,11 @@ export function fa(v: number | string | null | undefined): string {
   return String(v).replace(/\d/g, (d) => FA[Number(d)]);
 }
 
+/** "+۷۰" that stays "+۷۰" inside right-to-left text (isolated left-to-right run). */
+export function faSigned(n: number) {
+  return `\u2066${n >= 0 ? '+' : '−'}${faNum(Math.abs(n))}\u2069`;
+}
+
 export function faNum(n: number) {
   return fa(n.toLocaleString('en-US')).replace(/,/g, '٬');
 }

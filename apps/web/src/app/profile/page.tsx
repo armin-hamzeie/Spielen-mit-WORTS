@@ -59,7 +59,7 @@ export default function Profile() {
 
   return (
     <Screen nav>
-      <Header title="پروفایل" right={me.isAdmin ? <Link href="/admin" className="grid size-10 place-items-center rounded-full glass" aria-label="پنل مدیریت"><IShield size={20} /></Link> : undefined} />
+      <Header title="پروفایل" right={me.canEditContent ? <Link href={me.isAdmin ? '/admin' : '/admin/questions'} className="grid size-10 place-items-center rounded-full glass" aria-label={me.isAdmin ? 'پنل مدیریت' : 'پنل محتوا'}><IShield size={20} /></Link> : undefined} />
       <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="flex flex-col items-center px-5">
         <div className="relative">
           <Avatar avatar={me.avatar} size={104} ring="white" />
@@ -120,7 +120,7 @@ export default function Profile() {
 
       <Sheet open={edit} onClose={() => setEdit(false)} title="ویرایش پروفایل">
         <div className="space-y-5">
-          <input value={name} maxLength={24} onChange={(e) => setName(e.target.value)} className="w-full rounded-2xl border-2 border-slate-200 bg-slate-50 px-4 py-3 outline-none focus:border-brand-400 focus:bg-white" />
+          <input dir="auto" value={name} maxLength={24} onChange={(e) => setName(e.target.value)} className="w-full rounded-2xl border-2 border-slate-200 bg-slate-50 px-4 py-3 outline-none focus:border-brand-400 focus:bg-white" />
           <AvatarPicker value={avatar} onChange={setAvatar} />
           <button className="btn-primary w-full" disabled={busy || name.trim().length < 2} onClick={save}>{busy ? <Spinner /> : 'ذخیره'}</button>
         </div>

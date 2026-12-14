@@ -26,6 +26,10 @@ export interface Me {
   xp: number;
   gamesPlayed: number;
   isAdmin: boolean;
+  /** content editor (not the main admin): may add questions and words */
+  isEditor: boolean;
+  /** main admin or content editor */
+  canEditContent: boolean;
   needsOnboarding: boolean;
   preferredLevel: Level;
 }

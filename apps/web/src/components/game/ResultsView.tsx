@@ -5,7 +5,7 @@ import { motion } from 'motion/react';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
-import { duration, fa } from '@/lib/fa';
+import { duration, fa, faSigned } from '@/lib/fa';
 import type { PlayerResult, Review, RoomState } from '@/lib/types';
 import { IGem } from '../Icons';
 import { Podium } from '../Podium';
@@ -76,7 +76,7 @@ export function ResultsView({ room, results, meId, onRematch, rematchBusy }: { r
             <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 1.2 }} className="mx-4 mt-5 grid grid-cols-3 gap-2 rounded-3xl glass p-4 text-center">
               <Stat label="درست" value={`${fa(mine.correct)}/${fa(mine.total)}`} />
               <Stat label="زمان" value={duration(mine.timeMs)} />
-              <Stat label="امتیاز تجربه" value={`+${fa(mine.xpGained)}`} accent />
+              <Stat label="امتیاز تجربه" value={faSigned(mine.xpGained)} accent />
             </motion.div>
           )}
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 1.4 }} className="mt-auto grid gap-2.5 px-5 pt-6">

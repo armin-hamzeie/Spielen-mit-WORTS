@@ -1,5 +1,5 @@
 // Minimal service worker: makes the app installable and caches the app shell.
-const CACHE = 'worts-v3';
+const CACHE = 'worts-v4';
 self.addEventListener('install', (e) => {
   self.skipWaiting();
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['/offline.html', '/icons/icon-192.png'])));
@@ -14,7 +14,7 @@ self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
   if (url.pathname.startsWith('/api') || url.pathname.startsWith('/socket.io')) return;
   // static build assets: cache first
-  if (url.pathname.startsWith('/_next/static') || url.pathname.startsWith('/icons')) {
+  if (url.pathname.startsWith('/_next/static') || url.pathname.startsWith('/icons') || url.pathname.startsWith('/avatar/') || url.pathname.startsWith('/fonts/')) {
     e.respondWith(
       caches.match(e.request).then(
         (hit) => hit || fetch(e.request).then((res) => (caches.open(CACHE).then((c) => c.put(e.request, res.clone())), res)),

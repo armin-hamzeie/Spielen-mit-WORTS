@@ -50,7 +50,7 @@ export function BottomNav() {
         {NAV.map(({ href, label, icon: Icon }) => {
           const active = href === '/' ? path === '/' : path.startsWith(href);
           return (
-            <Link key={href} href={href} className="relative flex min-w-0 flex-1 flex-col items-center gap-0.5 py-1.5 text-[11px] font-bold" aria-current={active ? 'page' : undefined}>
+            <Link key={href} href={href} prefetch={false} className="relative flex min-w-0 flex-1 flex-col items-center gap-0.5 py-1.5 text-[11px] font-bold" aria-current={active ? 'page' : undefined}>
               {active && <motion.span layoutId="nav-pill" className="absolute inset-0 rounded-2xl bg-brand-50" transition={{ type: 'spring', stiffness: 500, damping: 38 }} />}
               <Icon size={22} className={clsx('relative transition-colors', active ? 'text-brand-600' : 'text-slate-400')} />
               {href === '/chats' && unread > 0 && (
@@ -136,9 +136,9 @@ export function Stepper({ value, onChange, min, max, step = 1, format = (v: numb
   );
 }
 
-export function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label?: string }) {
+export function Toggle({ checked, onChange, label, disabled }: { checked: boolean; onChange: (v: boolean) => void; label?: string; disabled?: boolean }) {
   return (
-    <button type="button" role="switch" aria-checked={checked} aria-label={label} onClick={() => onChange(!checked)} className={clsx('relative h-8 w-14 rounded-full transition-colors', checked ? 'bg-accent-500' : 'bg-slate-300')}>
+    <button type="button" role="switch" aria-checked={checked} aria-label={label} disabled={disabled} onClick={() => onChange(!checked)} className={clsx('relative h-8 w-14 shrink-0 rounded-full transition-colors disabled:opacity-60', checked ? 'bg-accent-500' : 'bg-slate-300')}>
       <motion.span layout transition={{ type: 'spring', stiffness: 600, damping: 34 }} className={clsx('absolute top-1 size-6 rounded-full bg-white shadow', checked ? 'left-1' : 'right-1')} />
     </button>
   );
