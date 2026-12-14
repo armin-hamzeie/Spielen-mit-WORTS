@@ -187,3 +187,9 @@ export type User = typeof users.$inferSelect;
 export type Room = typeof rooms.$inferSelect;
 export type Question = typeof questions.$inferSelect;
 export type Word = typeof words.$inferSelect;
+
+/** Small key/value store for app bookkeeping, e.g. which built-in content version has been applied. */
+export const appMeta = pgTable('app_meta', {
+  key: text('key').primaryKey(),
+  value: text('value').notNull(),
+});

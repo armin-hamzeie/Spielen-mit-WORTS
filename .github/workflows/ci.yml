@@ -48,6 +48,9 @@ jobs:
         run: pnpm --filter api typecheck
       - name: Build
         run: pnpm --filter api build
+      - name: Word bank check (articles, plurals, duplicates, ambiguous meanings)
+        working-directory: apps/api
+        run: node test/content.mjs
       - name: Start API
         working-directory: apps/api
         run: |
