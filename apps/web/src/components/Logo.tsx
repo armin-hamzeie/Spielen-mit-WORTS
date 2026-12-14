@@ -35,9 +35,9 @@ export function Wordmark({ size = 'md', className }: { size?: 'sm' | 'md' | 'lg'
 
 export function Logo({ className }: { className?: string }) {
   return (
-    <div className={clsx('flex flex-col items-center gap-5', className)}>
-      <AppIcon size={104} />
-      <Wordmark size="lg" />
+    <div className={clsx('flex flex-col items-center gap-5 [@media(max-height:720px)]:gap-3', className)}>
+      <AppIcon size={104} className="[@media(max-height:720px)]:size-20" />
+      <Wordmark size="lg" className="[@media(max-height:720px)]:text-4xl" />
     </div>
   );
 }

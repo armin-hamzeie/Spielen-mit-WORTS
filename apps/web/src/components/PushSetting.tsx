@@ -3,7 +3,7 @@ import clsx from 'clsx';
 import { useEffect, useState } from 'react';
 import { errMsg } from '@/lib/api';
 import { disablePush, enablePush, pushStatus, type PushStatus } from '@/lib/push';
-import { IBell } from './Icons';
+import { IBell, IBellLine } from './Icons';
 import { useToast } from './providers';
 import { Spinner, Toggle } from './ui';
 
@@ -15,7 +15,7 @@ const HINT: Record<PushStatus, string> = {
 };
 
 /** Notification switch (profile) or a call-to-action banner (friends page). */
-export function PushSetting({ variant = 'card' }: { variant?: 'card' | 'banner' }) {
+export function PushSetting({ variant = 'card' }: { variant?: 'card' | 'banner' | 'row' }) {
   const [status, setStatus] = useState<PushStatus | null>(null);
   const [busy, setBusy] = useState(false);
   const toast = useToast();
@@ -38,6 +38,7 @@ export function PushSetting({ variant = 'card' }: { variant?: 'card' | 'banner' 
     }
   }
 
+  if (variant === 'row') return <PushRow status={status} busy={busy} toggle={toggle} />;
   if (!status) return null;
   if (variant === 'banner') {
     if (status === 'on' || status === 'unsupported') return null;
@@ -59,6 +60,22 @@ export function PushSetting({ variant = 'card' }: { variant?: 'card' | 'banner' 
         <p className="text-xs text-slate-500">{HINT[status]}</p>
       </div>
       {busy ? <Spinner className="text-accent-500" /> : <Toggle checked={status === 'on'} onChange={toggle} label="اعلان‌ها" />}
+    </div>
+  );
+}
+
+function PushRow({ status, busy, toggle }: { status: PushStatus | null; busy: boolean; toggle: (on: boolean) => void }) {
+  const hint = !status || status === 'on' || status === 'off' ? 'دعوت به بازی و پیام دوستان، حتی وقتی اپ بسته است' : HINT[status];
+  return (
+    <div className="flex items-center gap-3 py-3.5" data-push-row={status ?? 'loading'}>
+      <span className="grid size-10 flex-none place-items-center rounded-xl bg-[#FFF3D6] text-[#B7791F]">
+        <IBellLine size={20} />
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="text-[15px] font-bold">اعلان‌ها</p>
+        <p className="mt-0.5 text-xs text-[#6B6A85]">{hint}</p>
+      </div>
+      {busy ? <Spinner className="text-[#4C46D8]" /> : <Toggle tone="brand" checked={status === 'on'} onChange={toggle} label="اعلان‌ها" disabled={!status || status === 'denied' || status === 'unsupported'} />}
     </div>
   );
 }
