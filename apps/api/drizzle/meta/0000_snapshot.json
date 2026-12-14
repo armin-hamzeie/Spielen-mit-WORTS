@@ -1,5 +1,5 @@
 {
-  "id": "8e518f09-0e39-4ffe-8d8c-d08a40c6f3ab",
+  "id": "26d87ec3-4c68-486a-88a0-fb86804d1694",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -733,9 +733,7 @@
         "A1",
         "A2",
         "B1",
-        "B2",
-        "C1",
-        "C2"
+        "B2"
       ]
     },
     "public.question_type": {

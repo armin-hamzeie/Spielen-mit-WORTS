@@ -10,7 +10,7 @@ import { toPublic } from '../auth/users.service';
 import { PresenceService } from './presence.service';
 import { RealtimeService } from './realtime.service';
 import { ResultsService } from './results.service';
-import { COUNTDOWN_MS, FEEDBACK_MS, GRACE_MS, LivePlayer, LiveRoom, MAX_PLAYERS, PlayerResult, Progress, PublicQuestion, REVEAL_MS } from './types';
+import { COUNTDOWN_MS, FEEDBACK_MS, GRACE_MS, LivePlayer, LiveRoom, PlayerResult, Progress, PublicQuestion, REVEAL_MS } from './types';
 
 const IDLE_ROOM_MS = 30 * 60 * 1000;
 const FINISHED_KEEP_SEC = 15 * 60;

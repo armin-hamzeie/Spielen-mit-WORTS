@@ -13,7 +13,7 @@ import {
   uuid,
 } from 'drizzle-orm/pg-core';
 
-export const LEVELS = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'] as const;
+export const LEVELS = ['A1', 'A2', 'B1', 'B2'] as const;
 export type Level = (typeof LEVELS)[number];
 
 export const QUESTION_TYPES = ['VOCAB', 'GRAMMAR', 'ARTICLE', 'DE_FA', 'FA_DE'] as const;

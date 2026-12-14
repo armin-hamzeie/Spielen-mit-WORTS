@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  push:
+    branches: [main, 'claude/**']
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  api:
+    name: API · lint, type check, e2e
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: worts
+          POSTGRES_PASSWORD: worts
+          POSTGRES_DB: worts
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U worts" --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://worts:worts@localhost:5432/worts
+      REDIS_URL: redis://localhost:6379/0
+      ADMIN_PHONE: '09120000000'
+      WEB_ORIGIN: http://localhost:3100
+      PORT: '4100'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Lint
+        run: pnpm --filter api lint
+      - name: Type check
+        run: pnpm --filter api typecheck
+      - name: Build
+        run: pnpm --filter api build
+      - name: Start API
+        working-directory: apps/api
+        run: |
+          node dist/main.js > /tmp/api.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf localhost:4100/api/health && break; sleep 1; done
+      - name: E2E (two players, all game modes)
+        working-directory: apps/api
+        run: node test/e2e.mjs /tmp/api.log
+      - name: API log
+        if: always()
+        run: tail -n 100 /tmp/api.log

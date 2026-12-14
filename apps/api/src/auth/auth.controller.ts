@@ -112,6 +112,7 @@ export class AuthController {
       avatar: u.avatar,
       xp: u.xp,
       gamesPlayed: u.gamesPlayed,
+      preferredLevel: u.preferredLevel,
       isAdmin: req.isAdmin,
       needsOnboarding: !u.displayName,
     };

@@ -1,4 +1,4 @@
-CREATE TYPE "public"."level" AS ENUM('A1', 'A2', 'B1', 'B2', 'C1', 'C2');--> statement-breakpoint
+CREATE TYPE "public"."level" AS ENUM('A1', 'A2', 'B1', 'B2');--> statement-breakpoint
 CREATE TYPE "public"."question_type" AS ENUM('VOCAB', 'GRAMMAR', 'ARTICLE', 'DE_FA', 'FA_DE');--> statement-breakpoint
 CREATE TYPE "public"."room_kind" AS ENUM('MULTI', 'PRACTICE', 'DAILY');--> statement-breakpoint
 CREATE TYPE "public"."room_status" AS ENUM('WAITING', 'PLAYING', 'FINISHED', 'CLOSED');--> statement-breakpoint
