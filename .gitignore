@@ -10,5 +10,5 @@ coverage
 /screenshots-tmp
 dump.rdb
 AGENTS.md
-e2e/screenshots/
+apps/web/e2e/screenshots/
 next-env.d.ts
