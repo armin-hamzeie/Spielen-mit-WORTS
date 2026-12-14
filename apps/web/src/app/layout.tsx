@@ -3,11 +3,11 @@ import './globals.css';
 import { Providers } from '@/components/providers';
 
 export const metadata: Metadata = {
-  title: 'Spielen mit WORTS',
+  title: 'Konkurrenz · رقابت زنده آلمانی',
   description: 'رقابت زنده آلمانی: لغت، گرامر و آرتیکل با دوستانت',
-  applicationName: 'WORTS',
-  appleWebApp: { capable: true, title: 'WORTS', statusBarStyle: 'black-translucent' },
-  icons: { icon: '/icons/icon-192.png', apple: '/icons/icon-192.png' },
+  applicationName: 'Konkurrenz',
+  appleWebApp: { capable: true, title: 'Konkurrenz', statusBarStyle: 'black-translucent' },
+  icons: { icon: [{ url: '/icons/icon.svg', type: 'image/svg+xml' }, { url: '/icons/icon-192.png', sizes: '192x192' }], apple: '/icons/apple-touch-icon.png' },
 };
 
 export const viewport: Viewport = {

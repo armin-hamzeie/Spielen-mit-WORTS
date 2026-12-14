@@ -1,5 +1,6 @@
 'use client';
 import clsx from 'clsx';
+import { AppIcon } from '@/components/Logo';
 import { motion } from 'motion/react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
@@ -29,7 +30,7 @@ export function AdminShell({ children, title, actions }: { children: ReactNode; 
       <div className="mx-auto max-w-6xl px-4 pb-16">
         <header className="flex items-center gap-3 py-4">
           <Link href="/" className="rounded-full glass px-3 py-1.5 text-sm font-bold">→ اپ</Link>
-          <h1 className="text-xl font-extrabold">پنل مدیریت</h1>
+          <h1 className="flex items-center gap-2 text-xl font-extrabold"><AppIcon size={30} /> پنل مدیریت</h1>
         </header>
         <nav className="no-scrollbar flex gap-1 overflow-x-auto rounded-2xl bg-white/10 p-1">
           {TABS.map((t) => {

@@ -1,5 +1,6 @@
 'use client';
 import clsx from 'clsx';
+import { Wordmark } from '@/components/Logo';
 import { AnimatePresence, motion } from 'motion/react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -87,8 +88,11 @@ export default function Home() {
 
   return (
     <Screen nav>
+      <div className="flex justify-center pt-4">
+        <Wordmark size="sm" />
+      </div>
       {/* header */}
-      <div className="flex items-center gap-3 px-5 pt-5">
+      <div className="flex items-center gap-3 px-5 pt-3">
         <Link href="/profile">
           <Avatar avatar={me.avatar} size={48} ring="white" />
         </Link>
