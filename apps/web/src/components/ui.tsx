@@ -1,0 +1,155 @@
+'use client';
+import clsx from 'clsx';
+import { AnimatePresence, motion } from 'motion/react';
+import Link from 'next/link';
+import { usePathname, useRouter } from 'next/navigation';
+import { ReactNode, useEffect } from 'react';
+import { fa } from '@/lib/fa';
+import { IBack, IHistory, IHome, ITrophy, IUser } from './Icons';
+
+/** Mobile-first frame: full screen on phones, a centred phone-width column on larger screens. */
+export function Screen({ children, className, nav = false }: { children: ReactNode; className?: string; nav?: boolean }) {
+  return (
+    <div className="app-bg min-h-dvh">
+      <div className={clsx('relative mx-auto flex min-h-dvh w-full max-w-md flex-col', nav && 'pb-24', className)}>{children}</div>
+      {nav && <BottomNav />}
+    </div>
+  );
+}
+
+export function Header({ title, back, right }: { title: ReactNode; back?: string | true; right?: ReactNode }) {
+  const router = useRouter();
+  return (
+    <div className="sticky top-0 z-30 flex h-16 items-center gap-2 px-4 backdrop-blur-sm">
+      {back && (
+        <button aria-label="بازگشت" onClick={() => (back === true ? router.back() : router.push(back))} className="grid size-10 place-items-center rounded-full glass active:scale-95">
+          <IBack />
+        </button>
+      )}
+      <h1 className="flex-1 truncate text-center text-lg font-extrabold">{title}</h1>
+      <div className="flex min-w-10 justify-end">{right}</div>
+    </div>
+  );
+}
+
+const NAV = [
+  { href: '/', label: 'خانه', icon: IHome },
+  { href: '/leaderboard', label: 'رتبه‌بندی', icon: ITrophy },
+  { href: '/history', label: 'تاریخچه', icon: IHistory },
+  { href: '/profile', label: 'پروفایل', icon: IUser },
+];
+
+export function BottomNav() {
+  const path = usePathname();
+  return (
+    <nav className="fixed inset-x-0 bottom-0 z-40 mx-auto max-w-md px-4 safe-bottom">
+      <div className="flex items-center justify-around rounded-[1.75rem] bg-white px-2 py-2 shadow-card">
+        {NAV.map(({ href, label, icon: Icon }) => {
+          const active = href === '/' ? path === '/' : path.startsWith(href);
+          return (
+            <Link key={href} href={href} className="relative flex w-16 flex-col items-center gap-0.5 py-1.5 text-[11px] font-bold" aria-current={active ? 'page' : undefined}>
+              {active && <motion.span layoutId="nav-pill" className="absolute inset-0 rounded-2xl bg-brand-50" transition={{ type: 'spring', stiffness: 500, damping: 38 }} />}
+              <Icon size={22} className={clsx('relative transition-colors', active ? 'text-brand-600' : 'text-slate-400')} />
+              <span className={clsx('relative transition-colors', active ? 'text-brand-700' : 'text-slate-400')}>{label}</span>
+            </Link>
+          );
+        })}
+      </div>
+    </nav>
+  );
+}
+
+export function Sheet({ open, onClose, children, title }: { open: boolean; onClose: () => void; children: ReactNode; title?: string }) {
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onClose]);
+  return (
+    <AnimatePresence>
+      {open && (
+        <div className="fixed inset-0 z-50">
+          <motion.div className="absolute inset-0 bg-brand-900/50" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose} />
+          <motion.div
+            role="dialog"
+            aria-modal
+            className="absolute inset-x-0 bottom-0 mx-auto max-h-[92dvh] max-w-md overflow-y-auto rounded-t-[2rem] bg-white text-slate-800 shadow-card safe-bottom"
+            initial={{ y: '100%' }}
+            animate={{ y: 0 }}
+            exit={{ y: '100%' }}
+            transition={{ type: 'spring', stiffness: 380, damping: 38 }}
+            drag="y"
+            dragConstraints={{ top: 0, bottom: 0 }}
+            dragElastic={{ top: 0, bottom: 0.6 }}
+            onDragEnd={(_, i) => (i.offset.y > 120 || i.velocity.y > 600) && onClose()}
+          >
+            <div className="sticky top-0 z-10 bg-white pt-3 pb-2">
+              <div className="mx-auto h-1.5 w-12 rounded-full bg-slate-200" />
+              {title && <h2 className="mt-3 text-center text-lg font-extrabold text-brand-800">{title}</h2>}
+            </div>
+            <div className="px-5 pb-5">{children}</div>
+          </motion.div>
+        </div>
+      )}
+    </AnimatePresence>
+  );
+}
+
+export function Segmented<T extends string>({ value, onChange, options, layoutId }: { value: T; onChange: (v: T) => void; options: { value: T; label: ReactNode }[]; layoutId: string }) {
+  return (
+    <div className="flex rounded-2xl bg-slate-100 p-1">
+      {options.map((o) => (
+        <button key={o.value} type="button" onClick={() => onChange(o.value)} className="relative flex-1 rounded-xl py-2 text-sm font-bold">
+          {value === o.value && (
+            <motion.span layoutId={layoutId} className="absolute inset-0 rounded-xl shadow-glow" style={{ backgroundImage: 'linear-gradient(135deg,var(--color-accent-400),var(--color-accent-600))' }} transition={{ type: 'spring', stiffness: 500, damping: 36 }} />
+          )}
+          <span className={clsx('relative transition-colors', value === o.value ? 'text-white' : 'text-slate-500')}>{o.label}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function Stepper({ value, onChange, min, max, step = 1, format = (v: number) => fa(v) }: { value: number; onChange: (v: number) => void; min: number; max: number; step?: number; format?: (v: number) => string }) {
+  return (
+    <div className="flex items-center gap-3">
+      <button type="button" aria-label="کمتر" onClick={() => onChange(Math.max(min, value - step))} className="grid size-10 place-items-center rounded-xl bg-slate-100 text-xl font-bold text-brand-700 active:scale-95 disabled:opacity-40" disabled={value <= min}>−</button>
+      <motion.span key={value} initial={{ scale: 0.8, opacity: 0.4 }} animate={{ scale: 1, opacity: 1 }} className="min-w-16 text-center text-lg font-extrabold text-brand-800">{format(value)}</motion.span>
+      <button type="button" aria-label="بیشتر" onClick={() => onChange(Math.min(max, value + step))} className="grid size-10 place-items-center rounded-xl bg-slate-100 text-xl font-bold text-brand-700 active:scale-95 disabled:opacity-40" disabled={value >= max}>+</button>
+    </div>
+  );
+}
+
+export function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label?: string }) {
+  return (
+    <button type="button" role="switch" aria-checked={checked} aria-label={label} onClick={() => onChange(!checked)} className={clsx('relative h-8 w-14 rounded-full transition-colors', checked ? 'bg-accent-500' : 'bg-slate-300')}>
+      <motion.span layout transition={{ type: 'spring', stiffness: 600, damping: 34 }} className={clsx('absolute top-1 size-6 rounded-full bg-white shadow', checked ? 'left-1' : 'right-1')} />
+    </button>
+  );
+}
+
+export function LevelBadge({ level, className }: { level: string; className?: string }) {
+  const colors: Record<string, string> = {
+    A1: 'bg-emerald-100 text-emerald-700',
+    A2: 'bg-teal-100 text-teal-700',
+    B1: 'bg-sky-100 text-sky-700',
+    B2: 'bg-indigo-100 text-indigo-700',
+  };
+  return <span className={clsx('chip de', colors[level] ?? 'bg-slate-100 text-slate-700', className)}>{level}</span>;
+}
+
+export function Spinner({ className }: { className?: string }) {
+  return <span className={clsx('inline-block size-5 animate-spin rounded-full border-[3px] border-current border-t-transparent', className)} />;
+}
+
+export function Empty({ icon, title, text, action }: { icon: ReactNode; title: string; text?: string; action?: ReactNode }) {
+  return (
+    <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="flex flex-col items-center gap-2 px-6 py-12 text-center">
+      <div className="mb-2 grid size-20 animate-float place-items-center rounded-full glass text-4xl">{icon}</div>
+      <p className="text-lg font-extrabold">{title}</p>
+      {text && <p className="text-sm text-white/75">{text}</p>}
+      {action && <div className="mt-3">{action}</div>}
+    </motion.div>
+  );
+}

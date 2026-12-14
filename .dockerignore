@@ -1,0 +1,13 @@
+**/node_modules
+**/.next
+**/dist
+**/*.tsbuildinfo
+**/.env
+**/.env.*
+!**/.env.example
+**/e2e/screenshots
+.git
+.github
+docs
+dump.rdb
+*.log

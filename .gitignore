@@ -1,0 +1,14 @@
+node_modules
+dist
+.next
+out
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+coverage
+/screenshots-tmp
+dump.rdb
+AGENTS.md
+apps/web/e2e/screenshots/
+next-env.d.ts

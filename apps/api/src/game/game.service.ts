@@ -1,0 +1,689 @@
+import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, Logger, NotFoundException, OnApplicationBootstrap } from '@nestjs/common';
+import { eq } from 'drizzle-orm';
+import type Redis from 'ioredis';
+import { randomInt } from 'node:crypto';
+import { REDIS } from '../common/redis';
+import { DB, Db } from '../db/db';
+import { AnswerRecord, Level, QuestionSnapshot, RoomSettings, rooms, User } from '../db/schema';
+import { QuestionBankService } from '../questions/question-bank.service';
+import { toPublic } from '../auth/users.service';
+import { PresenceService } from './presence.service';
+import { RealtimeService } from './realtime.service';
+import { ResultsService } from './results.service';
+import { COUNTDOWN_MS, FEEDBACK_MS, GRACE_MS, LivePlayer, LiveRoom, PlayerResult, Progress, PublicQuestion, REVEAL_MS } from './types';
+
+const IDLE_ROOM_MS = 30 * 60 * 1000;
+const FINISHED_KEEP_SEC = 15 * 60;
+
+export interface CreateRoomInput {
+  name: string;
+  level: Level;
+  isPrivate: boolean;
+  settings: RoomSettings;
+}
+
+@Injectable()
+export class GameService implements OnApplicationBootstrap {
+  private readonly log = new Logger('Game');
+  private readonly locks = new Map<string, Promise<unknown>>();
+  private readonly timers = new Map<string, NodeJS.Timeout>();
+
+  constructor(
+    @Inject(REDIS) private readonly redis: Redis,
+    @Inject(DB) private readonly db: Db,
+    private readonly bank: QuestionBankService,
+    private readonly rt: RealtimeService,
+    private readonly presence: PresenceService,
+    private readonly results: ResultsService,
+  ) {}
+
+  // ───────────────────────── infrastructure ─────────────────────────
+
+  /** Serialises all mutations of one room (single API process). */
+  private withLock<T>(roomId: string, fn: () => Promise<T>): Promise<T> {
+    const prev = this.locks.get(roomId) ?? Promise.resolve();
+    const next = prev.then(fn, fn);
+    const tail = next.catch(() => undefined);
+    this.locks.set(roomId, tail);
+    tail.then(() => {
+      if (this.locks.get(roomId) === tail) this.locks.delete(roomId);
+    });
+    return next;
+  }
+
+  private schedule(roomId: string, at: number, fn: () => Promise<unknown>) {
+    this.clearTimer(roomId);
+    const t = setTimeout(() => {
+      this.timers.delete(roomId);
+      fn().catch((e) => this.log.error(`timer for ${roomId} failed: ${e?.stack ?? e}`));
+    }, Math.max(0, at - Date.now()));
+    this.timers.set(roomId, t);
+  }
+
+  private clearTimer(roomId: string) {
+    const t = this.timers.get(roomId);
+    if (t) clearTimeout(t);
+    this.timers.delete(roomId);
+  }
+
+  async onApplicationBootstrap() {
+    await this.presence.reset();
+    // Resume games that were running when the process stopped.
+    const ids = await this.redis.smembers('rooms:live');
+    for (const id of ids) {
+      const room = await this.get(id);
+      if (!room) {
+        await this.redis.srem('rooms:live', id);
+        continue;
+      }
+      if (room.status === 'COUNTDOWN' || room.status === 'PLAYING') {
+        if (room.settings.mode === 'SPEED_RACE') this.schedule(id, Date.now() + 1000, () => this.withLock(id, () => this.speedAdvance(id, room.currentIdx ?? 0)));
+        else this.schedule(id, room.endsAt ?? Date.now(), () => this.finish(id));
+      }
+    }
+    setInterval(() => this.sweepIdle().catch(() => undefined), 60_000).unref();
+  }
+
+  private async sweepIdle() {
+    const ids = await this.redis.smembers('rooms:live');
+    for (const id of ids) {
+      const room = await this.get(id);
+      if (room?.status === 'WAITING' && Date.now() - room.lastActivity > IDLE_ROOM_MS) {
+        await this.withLock(id, () => this.closeInternal(id, 'IDLE'));
+      }
+    }
+  }
+
+  async get(roomId: string): Promise<LiveRoom | null> {
+    const raw = await this.redis.get(`room:${roomId}`);
+    return raw ? (JSON.parse(raw) as LiveRoom) : null;
+  }
+
+  private async save(room: LiveRoom, ttlSec?: number) {
+    room.lastActivity = Date.now();
+    if (ttlSec) await this.redis.set(`room:${room.id}`, JSON.stringify(room), 'EX', ttlSec);
+    else await this.redis.set(`room:${room.id}`, JSON.stringify(room));
+  }
+
+  private async getQuestions(roomId: string): Promise<QuestionSnapshot[]> {
+    const raw = await this.redis.get(`room:${roomId}:qs`);
+    return raw ? JSON.parse(raw) : [];
+  }
+
+  private async getProgress(roomId: string, userId: string): Promise<Progress | null> {
+    const raw = await this.redis.hget(`room:${roomId}:prog`, userId);
+    return raw ? JSON.parse(raw) : null;
+  }
+
+  private async allProgress(roomId: string): Promise<Record<string, Progress>> {
+    const all = await this.redis.hgetall(`room:${roomId}:prog`);
+    return Object.fromEntries(Object.entries(all).map(([k, v]) => [k, JSON.parse(v) as Progress]));
+  }
+
+  private async setProgress(roomId: string, userId: string, p: Progress) {
+    await this.redis.hset(`room:${roomId}:prog`, userId, JSON.stringify(p));
+  }
+
+  // ───────────────────────── views ─────────────────────────
+
+  async publicRoom(room: LiveRoom, viewer?: { id: string; isAdmin: boolean }) {
+    const online = await this.presence.onlineSet(room.players.map((p) => p.id));
+    const prog = room.status === 'PLAYING' || room.status === 'COUNTDOWN' ? await this.allProgress(room.id) : {};
+    const canSeeCode = viewer && (viewer.isAdmin || viewer.id === room.hostId);
+    return {
+      id: room.id,
+      name: room.name,
+      level: room.level,
+      isPrivate: room.isPrivate,
+      code: canSeeCode ? room.code : null,
+      hostId: room.hostId,
+      status: room.status,
+      kind: room.kind,
+      settings: room.settings,
+      startAt: room.startAt ?? null,
+      endsAt: room.endsAt ?? null,
+      currentIdx: room.currentIdx ?? null,
+      qStartAt: room.qStartAt ?? null,
+      qEndsAt: room.qEndsAt ?? null,
+      serverNow: Date.now(),
+      results: room.status === 'FINISHED' ? room.results ?? null : null,
+      players: room.players.map((p) => ({
+        id: p.id,
+        displayName: p.displayName,
+        avatar: p.avatar,
+        connected: online.has(p.id),
+        left: !!p.left,
+        answered: prog[p.id]?.answers.length ?? 0,
+        finished: !!prog[p.id]?.finishedAt,
+      })),
+    };
+  }
+
+  async listLobby() {
+    const ids = await this.redis.smembers('rooms:live');
+    if (!ids.length) return [];
+    const raws = await this.redis.mget(...ids.map((id) => `room:${id}`));
+    return raws
+      .filter((r): r is string => !!r)
+      .map((r) => JSON.parse(r) as LiveRoom)
+      .filter((r) => r.kind === 'MULTI' && r.status !== 'CLOSED' && r.status !== 'FINISHED')
+      .sort((a, b) => (a.status === b.status ? b.createdAt - a.createdAt : a.status === 'WAITING' ? -1 : 1))
+      .map((r) => ({
+        id: r.id,
+        name: r.name,
+        level: r.level,
+        isPrivate: r.isPrivate,
+        status: r.status,
+        mode: r.settings.mode,
+        questionCount: r.settings.questionCount,
+        durationSec: r.settings.durationSec,
+        maxPlayers: r.settings.maxPlayers,
+        players: r.players.filter((p) => !p.left).map((p) => ({ id: p.id, displayName: p.displayName, avatar: p.avatar })),
+        hostId: r.hostId,
+        createdAt: r.createdAt,
+      }));
+  }
+
+  private lobbyTimer: NodeJS.Timeout | null = null;
+  /** Coalesces lobby refreshes so a burst of joins sends one update. */
+  private lobbyChanged() {
+    if (this.lobbyTimer) return;
+    this.lobbyTimer = setTimeout(async () => {
+      this.lobbyTimer = null;
+      const list = await this.listLobby();
+      this.rt.toLobby('lobby:rooms', list);
+      this.rt.toAdmins('admin:rooms', list);
+    }, 150);
+  }
+
+  private async broadcastRoom(room: LiveRoom) {
+    const base = await this.publicRoom(room);
+    this.rt.toRoom(room.id, 'room:state', base);
+    // host and admins get the code separately
+    if (room.code) this.rt.toUser(room.hostId, 'room:code', { roomId: room.id, code: room.code });
+  }
+
+  private publicQuestion(qs: QuestionSnapshot[], i: number): PublicQuestion | null {
+    const q = qs[i];
+    if (!q) return null;
+    return { index: i, total: qs.length, type: q.type, prompt: q.prompt, options: q.options };
+  }
+
+  // ───────────────────────── lifecycle ─────────────────────────
+
+  async currentRoomOf(userId: string) {
+    return this.redis.get(`userroom:${userId}`);
+  }
+
+  private async releaseCurrentRoom(userId: string, exceptRoomId?: string) {
+    const current = await this.currentRoomOf(userId);
+    if (!current || current === exceptRoomId) return;
+    const room = await this.get(current);
+    if (!room || room.status === 'FINISHED' || room.status === 'CLOSED') {
+      await this.redis.del(`userroom:${userId}`);
+      return;
+    }
+    if (room.status === 'WAITING') {
+      await this.leave(userId, current);
+      return;
+    }
+    const p = room.players.find((x) => x.id === userId);
+    if (p && !p.left) throw new ConflictException({ message: 'شما در یک بازی در حال اجرا هستید', code: 'IN_GAME', roomId: current });
+  }
+
+  private async newCode(roomId: string) {
+    for (let i = 0; i < 50; i++) {
+      const code = String(randomInt(1000, 10000));
+      const ok = await this.redis.set(`roomcode:${code}`, roomId, 'NX');
+      if (ok) return code;
+    }
+    throw new ConflictException('کد آزاد پیدا نشد، دوباره تلاش کنید');
+  }
+
+  async create(user: User, input: CreateRoomInput) {
+    await this.releaseCurrentRoom(user.id);
+    if (input.settings.mode === 'SPEED_RACE') {
+      input.settings.durationSec = input.settings.questionCount * (input.settings.perQuestionSec ?? 15);
+    }
+    const [row] = await this.db
+      .insert(rooms)
+      .values({ name: input.name, level: input.level, isPrivate: input.isPrivate, hostId: user.id, settings: input.settings, kind: 'MULTI' })
+      .returning();
+    const code = input.isPrivate ? await this.newCode(row.id) : null;
+    if (code) await this.db.update(rooms).set({ code }).where(eq(rooms.id, row.id));
+    const room: LiveRoom = {
+      id: row.id,
+      name: input.name,
+      level: input.level,
+      isPrivate: input.isPrivate,
+      code,
+      hostId: user.id,
+      status: 'WAITING',
+      settings: input.settings,
+      players: [this.player(user)],
+      createdAt: Date.now(),
+      lastActivity: Date.now(),
+      kind: 'MULTI',
+    };
+    await this.save(room);
+    await this.redis.multi().sadd('rooms:live', room.id).set(`userroom:${user.id}`, room.id).exec();
+    this.rt.joinRoom(user.id, room.id);
+    this.lobbyChanged();
+    return this.publicRoom(room, { id: user.id, isAdmin: false });
+  }
+
+  private player(user: User): LivePlayer {
+    const pub = toPublic(user);
+    return { id: user.id, displayName: pub.displayName, avatar: pub.avatar, joinedAt: Date.now() };
+  }
+
+  async roomIdByCode(code: string) {
+    const id = await this.redis.get(`roomcode:${code}`);
+    if (!id) throw new NotFoundException({ message: 'اتاقی با این کد پیدا نشد', code: 'BAD_CODE' });
+    return id;
+  }
+
+  /** Join as a player, or (admin) watch. Re-joining an own room just re-subscribes. */
+  async join(user: User, roomId: string, opts: { code?: string; isAdmin: boolean }) {
+    const pre = await this.get(roomId);
+    if (!pre || pre.status === 'CLOSED') throw new NotFoundException({ message: 'این اتاق دیگر وجود ندارد', code: 'NO_ROOM' });
+    if (!pre.players.some((p) => p.id === user.id)) await this.releaseCurrentRoom(user.id, roomId);
+
+    return this.withLock(roomId, async () => {
+      const room = await this.get(roomId);
+      if (!room || room.status === 'CLOSED') throw new NotFoundException({ message: 'این اتاق دیگر وجود ندارد', code: 'NO_ROOM' });
+      const me = room.players.find((p) => p.id === user.id);
+      let spectator = false;
+
+      if (me) {
+        if (me.left && room.status === 'PLAYING') {
+          me.left = false;
+          await this.save(room);
+        }
+      } else if (await this.redis.sismember(`room:${roomId}:kicked`, user.id)) {
+        throw new ForbiddenException({ message: 'شما از این اتاق اخراج شده‌اید', code: 'KICKED' });
+      } else if (room.status !== 'WAITING' || room.kind !== 'MULTI') {
+        if (!opts.isAdmin) throw new ConflictException({ message: 'بازی این اتاق شروع شده است', code: 'STARTED' });
+        spectator = true;
+      } else {
+        if (room.isPrivate && !opts.isAdmin && opts.code !== room.code) {
+          throw new ForbiddenException({ message: 'کد اتاق اشتباه است', code: 'BAD_CODE' });
+        }
+        if (room.players.length >= room.settings.maxPlayers) {
+          if (!opts.isAdmin) throw new ConflictException({ message: 'ظرفیت اتاق تکمیل است', code: 'FULL' });
+          spectator = true;
+        } else {
+          room.players.push(this.player(user));
+          await this.save(room);
+          await this.redis.set(`userroom:${user.id}`, room.id);
+          this.lobbyChanged();
+          this.presence.changed();
+        }
+      }
+      this.rt.joinRoom(user.id, room.id);
+      if (!spectator) await this.broadcastRoom(room);
+      return this.sync(user, roomId, opts.isAdmin);
+    });
+  }
+
+  /** Full state for (re)connecting clients: room + own progress + current question. */
+  async sync(user: User, roomId: string, isAdmin: boolean) {
+    const room = await this.get(roomId);
+    if (!room) throw new NotFoundException({ message: 'این اتاق دیگر وجود ندارد', code: 'NO_ROOM' });
+    const isPlayer = room.players.some((p) => p.id === user.id);
+    if (!isPlayer && !isAdmin) throw new ForbiddenException({ message: 'شما عضو این اتاق نیستید', code: 'NOT_MEMBER' });
+    const pub = await this.publicRoom(room, { id: user.id, isAdmin });
+    let question: PublicQuestion | null = null;
+    let progress: { idx: number; correct: number; finished: boolean; answers: AnswerRecord[] } | null = null;
+    if (isPlayer && (room.status === 'PLAYING' || room.status === 'COUNTDOWN')) {
+      const qs = await this.getQuestions(roomId);
+      const p = await this.getProgress(roomId, user.id);
+      if (p) {
+        const idx = room.settings.mode === 'SPEED_RACE' ? room.currentIdx ?? 0 : p.idx;
+        const answeredCurrent = room.settings.mode === 'SPEED_RACE' && p.answers.some((a) => a.key === qs[idx]?.key);
+        question = p.finishedAt || answeredCurrent ? null : this.publicQuestion(qs, idx);
+        progress = { idx: p.idx, correct: p.answers.filter((a) => a.correct).length, finished: !!p.finishedAt, answers: p.answers };
+      }
+    }
+    return { room: pub, question, progress, spectator: !isPlayer };
+  }
+
+  async leave(userId: string, roomId: string) {
+    return this.withLock(roomId, async () => {
+      const room = await this.get(roomId);
+      this.rt.leaveRoom(userId, roomId);
+      if ((await this.redis.get(`userroom:${userId}`)) === roomId) await this.redis.del(`userroom:${userId}`);
+      if (!room) return { ok: true };
+      const idx = room.players.findIndex((p) => p.id === userId);
+      if (idx < 0) return { ok: true };
+
+      if (room.status === 'WAITING') {
+        room.players.splice(idx, 1);
+        if (!room.players.length) return this.closeInternal(roomId, 'EMPTY');
+        if (room.hostId === userId) room.hostId = room.players[0].id;
+        await this.save(room);
+        await this.broadcastRoom(room);
+      } else if (room.status === 'PLAYING' || room.status === 'COUNTDOWN') {
+        room.players[idx].left = true;
+        await this.save(room);
+        await this.broadcastRoom(room);
+        await this.maybeFinishEarly(room);
+      }
+      this.lobbyChanged();
+      this.presence.changed();
+      return { ok: true };
+    });
+  }
+
+  async start(user: User, roomId: string, isAdmin: boolean) {
+    return this.withLock(roomId, async () => {
+      const room = await this.get(roomId);
+      if (!room) throw new NotFoundException({ message: 'این اتاق دیگر وجود ندارد' });
+      if (room.hostId !== user.id && !isAdmin) throw new ForbiddenException({ message: 'فقط سازنده اتاق می‌تواند بازی را شروع کند' });
+      if (room.status !== 'WAITING') throw new ConflictException({ message: 'بازی قبلاً شروع شده است' });
+      const qs = await this.bank.build(room.level, room.settings);
+      if (qs.length < Math.min(3, room.settings.questionCount)) {
+        throw new BadRequestException({ message: 'برای این سطح هنوز سوال کافی وجود ندارد', code: 'NO_QUESTIONS' });
+      }
+      await this.begin(room, qs);
+      return { ok: true };
+    });
+  }
+
+  /** Shared by multiplayer start, practice and daily games. Caller holds the lock. */
+  private async begin(room: LiveRoom, qs: QuestionSnapshot[]) {
+    const now = Date.now();
+    room.settings.questionCount = qs.length;
+    if (room.settings.mode === 'SPEED_RACE') room.settings.durationSec = qs.length * (room.settings.perQuestionSec ?? 15);
+    room.status = 'PLAYING';
+    room.startAt = now + COUNTDOWN_MS;
+    room.endsAt = room.startAt + room.settings.durationSec * 1000;
+    if (room.settings.mode === 'SPEED_RACE') {
+      room.currentIdx = 0;
+      room.qStartAt = room.startAt;
+      room.qEndsAt = room.startAt + (room.settings.perQuestionSec ?? 15) * 1000;
+    }
+    await this.redis.set(`room:${room.id}:qs`, JSON.stringify(qs));
+    const m = this.redis.multi();
+    for (const p of room.players) m.hset(`room:${room.id}:prog`, p.id, JSON.stringify({ idx: 0, shownAt: room.startAt, answers: [] } satisfies Progress));
+    await m.exec();
+    await this.save(room);
+    await this.db.update(rooms).set({ status: 'PLAYING', startedAt: new Date(room.startAt), questions: qs, settings: room.settings }).where(eq(rooms.id, room.id));
+
+    this.rt.toRoom(room.id, 'game:start', {
+      startAt: room.startAt,
+      endsAt: room.endsAt,
+      serverNow: Date.now(),
+      question: this.publicQuestion(qs, 0),
+      mode: room.settings.mode,
+      qEndsAt: room.qEndsAt ?? null,
+    });
+    await this.broadcastRoom(room);
+    this.lobbyChanged();
+    if (room.settings.mode === 'SPEED_RACE') {
+      this.schedule(room.id, room.qEndsAt!, () => this.withLock(room.id, () => this.speedAdvance(room.id, 0)));
+    } else {
+      this.schedule(room.id, room.endsAt + GRACE_MS, () => this.finish(room.id));
+    }
+  }
+
+  async answer(userId: string, roomId: string, index: number, choice: number) {
+    return this.withLock(roomId, async () => {
+      const room = await this.get(roomId);
+      if (!room || room.status !== 'PLAYING') throw new ConflictException({ message: 'بازی در جریان نیست', code: 'NOT_PLAYING' });
+      const now = Date.now();
+      if (now < room.startAt! - 200) throw new ConflictException({ message: 'هنوز شروع نشده', code: 'TOO_EARLY' });
+      const player = room.players.find((p) => p.id === userId);
+      if (!player) throw new ForbiddenException({ message: 'شما عضو این اتاق نیستید' });
+      const qs = await this.getQuestions(roomId);
+      const p = await this.getProgress(roomId, userId);
+      if (!p || p.finishedAt) throw new ConflictException({ message: 'پاسخ‌های شما ثبت شده است', code: 'DONE' });
+
+      if (room.settings.mode === 'SPEED_RACE') return this.speedAnswer(room, qs, p, userId, index, choice, now);
+
+      if (index !== p.idx) return { stale: true, next: this.publicQuestion(qs, p.idx) };
+      if (now > room.endsAt! + GRACE_MS) throw new ConflictException({ message: 'زمان تمام شد', code: 'TIME_UP' });
+      const q = qs[p.idx];
+      const valid = Number.isInteger(choice) && choice >= 0 && choice < q.options.length;
+      const correct = valid && choice === q.correctIndex;
+      p.answers.push({ key: q.key, chosenIndex: valid ? choice : null, correct, timeMs: Math.max(0, now - p.shownAt) });
+      p.idx++;
+      p.shownAt = now + FEEDBACK_MS;
+      if (p.idx >= qs.length) p.finishedAt = now;
+      await this.setProgress(roomId, userId, p);
+
+      this.rt.toRoom(roomId, 'game:progress', { userId, answered: p.answers.length, finished: !!p.finishedAt });
+      if (p.finishedAt) await this.maybeFinishEarly(room);
+      return {
+        correct,
+        correctIndex: q.correctIndex,
+        explanation: q.explanation ?? null,
+        next: this.publicQuestion(qs, p.idx),
+        finished: !!p.finishedAt,
+        score: p.answers.filter((a) => a.correct).length,
+      };
+    });
+  }
+
+  // ── speed race: everyone on the same question, first correct answer earns a bonus ──
+
+  private async speedAnswer(room: LiveRoom, qs: QuestionSnapshot[], p: Progress, userId: string, index: number, choice: number, now: number) {
+    const idx = room.currentIdx ?? 0;
+    const q = qs[idx];
+    if (index !== idx || p.answers.some((a) => a.key === q.key)) return { stale: true, next: null };
+    if (now > (room.qEndsAt ?? 0) + 300) throw new ConflictException({ message: 'زمان این سوال تمام شد', code: 'TIME_UP' });
+    const valid = Number.isInteger(choice) && choice >= 0 && choice < q.options.length;
+    const correct = valid && choice === q.correctIndex;
+    const timeMs = Math.max(0, now - (room.qStartAt ?? now));
+    const limit = (room.settings.perQuestionSec ?? 15) * 1000;
+    let points = 0;
+    let first = false;
+    if (correct) {
+      const all = await this.allProgress(room.id);
+      first = !Object.values(all).some((o) => o.answers.some((a) => a.key === q.key && a.correct));
+      points = 100 + Math.round(50 * Math.max(0, 1 - timeMs / limit)) + (first ? 50 : 0);
+    }
+    p.answers.push({ key: q.key, chosenIndex: valid ? choice : null, correct, timeMs, points });
+    p.idx = idx + 1;
+    await this.setProgress(room.id, userId, p);
+    this.rt.toRoom(room.id, 'game:progress', { userId, answered: p.answers.length, finished: false, first: first || undefined });
+
+    // everyone still in the game answered → reveal now
+    const all = await this.allProgress(room.id);
+    const active = room.players.filter((x) => !x.left);
+    if (active.every((x) => all[x.id]?.answers.some((a) => a.key === q.key))) {
+      this.schedule(room.id, Date.now() + 400, () => this.withLock(room.id, () => this.speedAdvance(room.id, idx)));
+    }
+    return { correct, correctIndex: q.correctIndex, explanation: q.explanation ?? null, next: null, points, first, finished: false };
+  }
+
+  private async speedAdvance(roomId: string, idx: number) {
+    const room = await this.get(roomId);
+    if (!room || room.status !== 'PLAYING' || (room.currentIdx ?? 0) !== idx) return;
+    const qs = await this.getQuestions(roomId);
+    const all = await this.allProgress(roomId);
+    const q = qs[idx];
+    const firstCorrect = Object.entries(all)
+      .map(([uid, p]) => ({ uid, a: p.answers.find((a) => a.key === q.key && a.correct) }))
+      .filter((x) => x.a)
+      .sort((a, b) => a.a!.timeMs - b.a!.timeMs)[0];
+    const totals = Object.fromEntries(Object.entries(all).map(([uid, p]) => [uid, p.answers.reduce((s, a) => s + (a.points ?? 0), 0)]));
+    this.rt.toRoom(roomId, 'game:reveal', { index: idx, correctIndex: q.correctIndex, explanation: q.explanation ?? null, firstCorrectUserId: firstCorrect?.uid ?? null, totals });
+
+    const nextIdx = idx + 1;
+    if (nextIdx >= qs.length) {
+      this.schedule(roomId, Date.now() + REVEAL_MS, () => this.finish(roomId));
+      return;
+    }
+    const limit = (room.settings.perQuestionSec ?? 15) * 1000;
+    room.currentIdx = nextIdx;
+    room.qStartAt = Date.now() + REVEAL_MS;
+    room.qEndsAt = room.qStartAt + limit;
+    await this.save(room);
+    this.rt.toRoom(roomId, 'game:question', { question: this.publicQuestion(qs, nextIdx), qStartAt: room.qStartAt, qEndsAt: room.qEndsAt, serverNow: Date.now() });
+    this.schedule(roomId, room.qEndsAt + 300, () => this.withLock(roomId, () => this.speedAdvance(roomId, nextIdx)));
+  }
+
+  /** Ends the game as soon as nobody is left playing (instead of waiting for the clock). */
+  private async maybeFinishEarly(room: LiveRoom) {
+    if (room.settings.mode === 'SPEED_RACE') {
+      if (room.players.every((p) => p.left)) this.schedule(room.id, Date.now() + 200, () => this.finish(room.id));
+      return;
+    }
+    const all = await this.allProgress(room.id);
+    const waiting = room.players.filter((p) => !p.left && !all[p.id]?.finishedAt);
+    if (!waiting.length) this.schedule(room.id, Date.now() + 600, () => this.finish(room.id));
+  }
+
+  async finish(roomId: string) {
+    return this.withLock(roomId, async () => {
+      const room = await this.get(roomId);
+      if (!room || room.status !== 'PLAYING') return;
+      this.clearTimer(roomId);
+      const qs = await this.getQuestions(roomId);
+      const all = await this.allProgress(roomId);
+      const kicked = new Set(await this.redis.smembers(`room:${roomId}:kicked`));
+      const players = room.players.filter((p) => !kicked.has(p.id));
+      const results: PlayerResult[] = await this.results.finalize(room, qs, players, all);
+
+      room.status = 'FINISHED';
+      room.results = results;
+      await this.save(room, FINISHED_KEEP_SEC);
+      const m = this.redis.multi().srem('rooms:live', roomId).del(`room:${roomId}:prog`).expire(`room:${roomId}:qs`, FINISHED_KEEP_SEC);
+      if (room.code) m.del(`roomcode:${room.code}`);
+      for (const p of room.players) m.del(`userroom:${p.id}`);
+      await m.exec();
+
+      // One message so every client reveals the podium at the same instant.
+      this.rt.toRoom(roomId, 'game:results', { roomId, results, serverNow: Date.now() });
+      await this.broadcastRoom(room);
+      this.lobbyChanged();
+      this.presence.changed();
+    });
+  }
+
+  // ───────────────────────── solo games (practice / daily) ─────────────────────────
+
+  async startSolo(user: User, kind: 'PRACTICE' | 'DAILY', level: Level, qs: QuestionSnapshot[], durationSec: number, dailyDate?: string) {
+    await this.releaseCurrentRoom(user.id);
+    const settings: RoomSettings = { questionCount: qs.length, durationSec, types: [], maxPlayers: 1, mode: 'CLASSIC' };
+    const name = kind === 'DAILY' ? 'چالش روزانه' : 'تمرین اشتباه‌ها';
+    const [row] = await this.db.insert(rooms).values({ name, level, isPrivate: true, hostId: user.id, settings, kind, dailyDate }).returning();
+    const room: LiveRoom = {
+      id: row.id,
+      name,
+      level,
+      isPrivate: true,
+      code: null,
+      hostId: user.id,
+      status: 'WAITING',
+      settings,
+      players: [this.player(user)],
+      createdAt: Date.now(),
+      lastActivity: Date.now(),
+      kind,
+    };
+    await this.save(room);
+    await this.redis.multi().sadd('rooms:live', room.id).set(`userroom:${user.id}`, room.id).exec();
+    this.rt.joinRoom(user.id, room.id);
+    await this.withLock(room.id, () => this.begin(room, qs));
+    return { roomId: room.id };
+  }
+
+  /** Host asks for another round: a new room with the same settings; others get an invite. */
+  async rematch(user: User, roomId: string) {
+    const room = await this.get(roomId);
+    if (!room || room.status !== 'FINISHED' || room.kind !== 'MULTI') throw new ConflictException({ message: 'امکان بازی دوباره نیست' });
+    if (!room.players.some((p) => p.id === user.id)) throw new ForbiddenException({ message: 'شما عضو این اتاق نبودید' });
+    const created = await this.create(user, { name: room.name, level: room.level, isPrivate: room.isPrivate, settings: { ...room.settings } });
+    const code = created.code;
+    this.rt.toRoom(roomId, 'room:rematch', { roomId: created.id, by: toPublic(user), code });
+    return created;
+  }
+
+  // ───────────────────────── admin ─────────────────────────
+
+  async kick(roomId: string, userId: string) {
+    return this.withLock(roomId, async () => {
+      const room = await this.get(roomId);
+      if (!room) throw new NotFoundException({ message: 'اتاق پیدا نشد' });
+      const idx = room.players.findIndex((p) => p.id === userId);
+      if (idx < 0) throw new NotFoundException({ message: 'این کاربر در اتاق نیست' });
+      await this.redis.sadd(`room:${roomId}:kicked`, userId);
+      await this.redis.expire(`room:${roomId}:kicked`, 86400);
+      if (room.status === 'WAITING') {
+        room.players.splice(idx, 1);
+        if (room.hostId === userId && room.players.length) room.hostId = room.players[0].id;
+      } else {
+        room.players[idx].left = true;
+      }
+      await this.redis.del(`userroom:${userId}`);
+      this.rt.toUser(userId, 'room:kicked', { roomId, roomName: room.name });
+      this.rt.leaveRoom(userId, roomId);
+      if (!room.players.length) return this.closeInternal(roomId, 'EMPTY');
+      await this.save(room);
+      await this.broadcastRoom(room);
+      if (room.status === 'PLAYING') await this.maybeFinishEarly(room);
+      this.lobbyChanged();
+      this.presence.changed();
+      return { ok: true };
+    });
+  }
+
+  async adminUpdate(roomId: string, patch: { name?: string; level?: Level; isPrivate?: boolean; settings?: Partial<RoomSettings> }) {
+    return this.withLock(roomId, async () => {
+      const room = await this.get(roomId);
+      if (!room) throw new NotFoundException({ message: 'اتاق پیدا نشد' });
+      if (patch.name) room.name = patch.name;
+      if (room.status === 'WAITING') {
+        if (patch.level) room.level = patch.level;
+        if (patch.settings) room.settings = { ...room.settings, ...patch.settings };
+        if (patch.isPrivate !== undefined && patch.isPrivate !== room.isPrivate) {
+          room.isPrivate = patch.isPrivate;
+          if (room.isPrivate) room.code = await this.newCode(room.id);
+          else if (room.code) {
+            await this.redis.del(`roomcode:${room.code}`);
+            room.code = null;
+          }
+        }
+      }
+      await this.save(room);
+      await this.db
+        .update(rooms)
+        .set({ name: room.name, level: room.level, isPrivate: room.isPrivate, code: room.code, settings: room.settings })
+        .where(eq(rooms.id, roomId));
+      await this.broadcastRoom(room);
+      this.lobbyChanged();
+      return this.publicRoom(room, { id: '', isAdmin: true });
+    });
+  }
+
+  async close(roomId: string) {
+    return this.withLock(roomId, () => this.closeInternal(roomId, 'ADMIN'));
+  }
+
+  private async closeInternal(roomId: string, reason: 'ADMIN' | 'EMPTY' | 'IDLE') {
+    const room = await this.get(roomId);
+    this.clearTimer(roomId);
+    const m = this.redis.multi().srem('rooms:live', roomId).del(`room:${roomId}`, `room:${roomId}:qs`, `room:${roomId}:prog`);
+    if (room?.code) m.del(`roomcode:${room.code}`);
+    for (const p of room?.players ?? []) m.del(`userroom:${p.id}`);
+    await m.exec();
+    await this.db.update(rooms).set({ status: 'CLOSED', endedAt: new Date() }).where(eq(rooms.id, roomId));
+    this.rt.toRoom(roomId, 'room:closed', { roomId, reason });
+    this.rt.server?.in(`room:${roomId}`).socketsLeave(`room:${roomId}`);
+    this.lobbyChanged();
+    this.presence.changed();
+    return { ok: true };
+  }
+
+  async liveRooms() {
+    const ids = await this.redis.smembers('rooms:live');
+    const out = [];
+    for (const id of ids) {
+      const r = await this.get(id);
+      if (r) out.push(await this.publicRoom(r, { id: '', isAdmin: true }));
+    }
+    return out.sort((a, b) => (a.status === b.status ? 0 : a.status === 'PLAYING' ? -1 : 1));
+  }
+}
