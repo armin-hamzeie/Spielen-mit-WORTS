@@ -90,10 +90,11 @@ export class QuestionBankService {
     if (type === 'DE_FA' || type === 'FA_DE') {
       if (rows.length < 4) return out;
       for (const w of shuffle(rows)) {
-        const distractors = sample(
-          rows.filter((r) => r.id !== w.id && r.persian !== w.persian && r.german !== w.german),
-          3,
-        );
+        // prefer distractors of the same kind (noun vs verb/adjective) so the answer can't be guessed from the form
+        const others = rows.filter((r) => r.id !== w.id && r.persian !== w.persian && r.german !== w.german);
+        const same = others.filter((r) => !!r.article === !!w.article);
+        const distractors = sample(same, 3);
+        if (distractors.length < 3) distractors.push(...sample(others.filter((r) => !distractors.includes(r)), 3 - distractors.length));
         if (distractors.length < 3) continue;
         const all = shuffle([w, ...distractors]);
         out.push({
