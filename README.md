@@ -9,6 +9,22 @@
 - `docs/PRD.md` — سند محصول
 - `docker-compose.yml`، `Dockerfile`، `deploy/nginx.conf.example` — استقرار
 
+## اجرای محلی روی ویندوز (یک کلیک)
+
+پیش‌نیاز: [Node.js 22](https://nodejs.org)، [Docker Desktop](https://www.docker.com/products/docker-desktop) و git.
+
+| اسکریپت | کار |
+| --- | --- |
+| `local-start.cmd` | Docker را روشن می‌کند، PostgreSQL و Redis محلی را بالا می‌آورد، پکیج‌ها را نصب و API را build می‌کند، پنجره «Frage API» و «Frage Web» را باز می‌کند و سایت را در مرورگر باز می‌کند. هر بار اجرا شود همه چیز را از نو روشن می‌کند. |
+| `local-update.cmd` | `git pull` و بعد همان `local-start.cmd` (پکیج‌های جدید، build، مهاجرت دیتابیس، ری‌استارت). |
+| `local-stop.cmd` | API، سایت و کانتینرهای دیتابیس را خاموش می‌کند (داده می‌ماند). با `local-stop.cmd --reset` دیتابیس تستی پاک می‌شود. |
+
+- سایت: http://localhost:3100 و API: http://localhost:4100
+- دیتابیس محلی خودکار با کلمه‌ها و سوال‌های تستی پر می‌شود.
+- پیامک محلی ارسال نمی‌شود: با هر شماره وارد شوید، کد ۴ رقمی در پنجره «Frage API» چاپ می‌شود.
+- بار اول شماره ادمین پرسیده می‌شود و در `.local\.env` ذخیره می‌شود (در گیت نمی‌رود).
+- دیتابیس و Redis محلی روی پورت‌های `55432` و `56379` (فقط 127.0.0.1) هستند تا با پروژه‌های دیگر تداخل نداشته باشند.
+
 ## اجرای محلی (توسعه)
 
 نیازمندی‌ها: Node 22، pnpm 10، PostgreSQL 16 و Redis 7.
