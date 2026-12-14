@@ -8,11 +8,19 @@ const API = process.env.API ?? 'http://localhost:4100';
 const LOG = process.argv[2] ?? '/tmp/api.log';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function login(phone) {
+async function login(phone, wrongFirst = false) {
   const r = await fetch(`${API}/api/auth/request-code`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ phone }) });
   assert.equal(r.status, 200, await r.text());
   await sleep(150);
   const m = [...readFileSync(LOG, 'utf8').matchAll(new RegExp(`Login code for ${phone}: (\\d{4})`, 'g'))].pop();
+  if (wrongFirst) {
+    const wrong = String((Number(m[1]) + 1) % 10000).padStart(4, '0');
+    const w = await fetch(`${API}/api/auth/verify`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ phone, code: wrong }) });
+    const wb = await w.json();
+    assert.equal(w.status, 401);
+    assert.equal(wb.code, 'WRONG_CODE');
+    assert.equal(wb.attemptsLeft, 4);
+  }
   const v = await fetch(`${API}/api/auth/verify`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ phone, code: m[1] }) });
   assert.equal(v.status, 200, await v.text());
   const cookie = v.headers.get('set-cookie').split(';')[0];
@@ -29,7 +37,8 @@ async function login(phone) {
 }
 
 const a = await login('09121111111');
-const b = await login('09122222222');
+const b = await login('09122222222', true);
+console.log('wrong code then right code OK');
 await a.call('PATCH', '/auth/profile', { displayName: 'Sara' });
 await b.call('PATCH', '/auth/profile', { displayName: 'Reza' });
 

@@ -81,7 +81,9 @@ export class AuthController {
     }
     if (!timingSafeEqual(Buffer.from(otp.h, 'hex'), hash(code))) {
       otp.a++;
-      await this.redis.set(`otp:${phone}`, JSON.stringify(otp), 'KEEPTTL');
+      // Keep the remaining lifetime (no KEEPTTL: it needs Redis 6, local Windows runs Redis 5).
+      const ttl = await this.redis.pttl(`otp:${phone}`);
+      if (ttl > 0) await this.redis.set(`otp:${phone}`, JSON.stringify(otp), 'PX', ttl);
       throw new UnauthorizedException({ message: 'کد اشتباه است', code: 'WRONG_CODE', attemptsLeft: 5 - otp.a });
     }
     await this.redis.del(`otp:${phone}`, `otpwait:${phone}`);
