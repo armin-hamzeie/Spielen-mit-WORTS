@@ -25,7 +25,7 @@ export class SmsService {
       params.set('template', config.kavenegarTemplate);
     } else {
       url = `${base}/sms/send.json`;
-      params.set('message', `کد ورود شما به Konkurrenz: ${code}\nاین کد را به کسی ندهید.`);
+      params.set('message', `کد ورود شما به Frage.ir: ${code}\nاین کد را به کسی ندهید.`);
       if (config.kavenegarSender) params.set('sender', config.kavenegarSender);
     }
     const res = await fetch(url, {

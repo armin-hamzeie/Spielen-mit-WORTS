@@ -176,8 +176,8 @@ function MyCode({ code }: { code: string | null }) {
     setTimeout(() => setCopied(false), 1500);
   }
   async function share() {
-    const text = `منو تو Konkurrenz به دوستات اضافه کن 🤝\nکد دوستی من: ${code}\n${location.origin}/friends`;
-    if (navigator.share) await navigator.share({ title: 'Konkurrenz', text }).catch(() => undefined);
+    const text = `منو تو Frage به دوستات اضافه کن 🤝\nکد دوستی من: ${code}\n${location.origin}/friends`;
+    if (navigator.share) await navigator.share({ title: 'Frage', text }).catch(() => undefined);
     else {
       await navigator.clipboard?.writeText(text).catch(() => undefined);
       toast('متن دعوت کپی شد', 'success');

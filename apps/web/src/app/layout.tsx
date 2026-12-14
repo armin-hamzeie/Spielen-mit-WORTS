@@ -3,10 +3,10 @@ import './globals.css';
 import { Providers } from '@/components/providers';
 
 export const metadata: Metadata = {
-  title: 'Konkurrenz · رقابت زنده آلمانی',
+  title: 'Frage · رقابت زنده آلمانی',
   description: 'رقابت زنده آلمانی: لغت، گرامر و آرتیکل با دوستانت',
-  applicationName: 'Konkurrenz',
-  appleWebApp: { capable: true, title: 'Konkurrenz', statusBarStyle: 'black-translucent' },
+  applicationName: 'Frage',
+  appleWebApp: { capable: true, title: 'Frage', statusBarStyle: 'black-translucent' },
   icons: { icon: [{ url: '/icons/icon.svg', type: 'image/svg+xml' }, { url: '/icons/icon-192.png', sizes: '192x192' }], apple: '/icons/apple-touch-icon.png' },
 };
 
