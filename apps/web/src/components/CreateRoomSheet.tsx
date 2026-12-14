@@ -6,6 +6,7 @@ import { useState } from 'react';
 import { api, errMsg } from '@/lib/api';
 import { fa } from '@/lib/fa';
 import { LEVELS, MODE_INFO, TYPE_LABEL, type GameMode, type Level, type QuestionType } from '@/lib/types';
+import { FriendPicker, sendInvites } from './FriendPicker';
 import { ILock, IGlobe } from './Icons';
 import { useAuth, useToast } from './providers';
 import { Segmented, Sheet, Spinner, Stepper, Toggle } from './ui';
@@ -24,6 +25,7 @@ export function CreateRoomSheet({ open, onClose }: { open: boolean; onClose: () 
   const [isPrivate, setPrivate] = useState(true);
   const [maxPlayers, setMax] = useState(5);
   const [busy, setBusy] = useState(false);
+  const [invite, setInvite] = useState<string[]>([]);
   const router = useRouter();
   const toast = useToast();
 
@@ -44,6 +46,11 @@ export function CreateRoomSheet({ open, onClose }: { open: boolean; onClose: () 
       const room = await api<{ id: string }>('/rooms', {
         body: { name: name.trim(), level, mode, types, questionCount: count, durationSec: minutes * 60, perQuestionSec: perQ, isPrivate, maxPlayers },
       });
+      if (invite.length) {
+        const n = await sendInvites(room.id, invite).catch(() => 0);
+        if (n) toast(`دعوت برای ${fa(n)} دوست فرستاده شد 📨`, 'success');
+        setInvite([]);
+      }
       onClose();
       router.push(`/room/${room.id}`);
     } catch (e) {
@@ -132,6 +139,10 @@ export function CreateRoomSheet({ open, onClose }: { open: boolean; onClose: () 
           </span>
           <Toggle checked={isPrivate} onChange={setPrivate} label="خصوصی" />
         </div>
+
+        <Field label={invite.length ? `دعوت از دوستان (${fa(invite.length)})` : 'دعوت از دوستان'}>
+          <FriendPicker value={invite} onChange={setInvite} max={maxPlayers - 1} />
+        </Field>
 
         <button className="btn-primary w-full text-lg" disabled={busy || name.trim().length < 2} onClick={create}>
           {busy ? <Spinner /> : 'ساخت اتاق'}

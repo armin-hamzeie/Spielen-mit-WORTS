@@ -14,10 +14,14 @@ import { ReviewService } from './history/review.service';
 import { QuestionBankService } from './questions/question-bank.service';
 import { RoomsController } from './rooms/rooms.controller';
 import { SeedService } from './db/seed.service';
+import { ChatService } from './social/chat.service';
+import { FriendsService } from './social/friends.service';
+import { PushService } from './social/push.service';
+import { AdminChatsController, SocialController } from './social/social.controller';
 
 @Module({
   imports: [InfraModule, AuthModule],
-  controllers: [HealthController, RoomsController, HistoryController, AdminController],
-  providers: [SeedService, RealtimeService, PresenceService, ResultsService, QuestionBankService, GameService, GameGateway, ReviewService, AiReviewService],
+  controllers: [HealthController, RoomsController, HistoryController, AdminController, SocialController, AdminChatsController],
+  providers: [SeedService, RealtimeService, PresenceService, ResultsService, QuestionBankService, GameService, GameGateway, ReviewService, AiReviewService, PushService, ChatService, FriendsService],
 })
 export class AppModule {}

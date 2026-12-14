@@ -106,6 +106,24 @@ try {
   await host.getByText('Reza').first().waitFor();
   check(true, 'host sees guest in lobby in real time');
 
+  step = 'room chat in the lobby';
+  console.log(step);
+  await host.locator('[data-room-chat]').click();
+  await host.getByLabel('متن پیام').fill('Viel Glück! 🍀');
+  await host.keyboard.press('Enter');
+  await host.locator('[data-msg]').filter({ hasText: 'Viel Glück!' }).waitFor();
+  await guest.getByText('Viel Glück! 🍀').first().waitFor({ timeout: 8000 });
+  check(true, 'guest sees a live preview of the room message');
+  await guest.locator('[data-room-chat]').click();
+  await guest.locator('[data-msg]').filter({ hasText: 'Viel Glück!' }).waitFor();
+  await guest.getByLabel('متن پیام').fill('Danke, dir auch! مرسی');
+  await guest.getByLabel('ارسال').click();
+  await host.locator('[data-msg]').filter({ hasText: 'Danke, dir auch!' }).waitFor({ timeout: 8000 });
+  check(true, 'room chat works both ways in real time');
+  await shot(host, '08-room-chat');
+  await host.getByLabel('بستن چت').click();
+  await guest.getByLabel('بستن چت').click();
+
   step = 'invite link';
   console.log(step);
   const invited = await phonePage();
@@ -158,6 +176,76 @@ try {
   await sleep(1200);
   await shot(host, '05-review');
 
+  step = 'friends by 6-digit code';
+  console.log(step);
+  await host.goto(`${WEB}/friends`);
+  const codeEl = host.locator('[data-friend-code]');
+  await codeEl.waitFor();
+  const saraCode = await codeEl.getAttribute('data-friend-code');
+  check(/^\d{6}$/.test(saraCode), `friend code shown (${saraCode})`);
+  await guest.goto(`${WEB}/friends`);
+  await guest.getByLabel('افزودن دوست').first().click();
+  await sleep(500);
+  await guest.keyboard.type(saraCode);
+  await guest.locator('[data-friend]').filter({ hasText: 'Sara' }).waitFor({ timeout: 8000 });
+  check(true, 'Reza added Sara by her code');
+  await host.locator('[data-friend]').filter({ hasText: 'Reza' }).waitFor({ timeout: 8000 });
+  check(true, "Sara's list updated live (friendship is mutual)");
+  await shot(guest, '09-friends');
+
+  step = 'private chat';
+  console.log(step);
+  await guest.getByLabel('چت با Sara').click();
+  await guest.waitForURL(/\/chats\//);
+  await guest.getByLabel('متن پیام').fill('Hallo Sara! Lust auf noch eine Runde? 😄');
+  await guest.keyboard.press('Enter');
+  const notice = host.locator('[data-notice="message"]');
+  await notice.waitFor({ timeout: 8000 });
+  check(true, 'Sara gets an in-app message notice');
+  await host.locator('[data-unread]').waitFor();
+  check(true, 'unread badge appears on the chats tab');
+  await notice.click();
+  await host.waitForURL(/\/chats\//);
+  await host.locator('[data-msg]').filter({ hasText: 'Lust auf noch eine Runde' }).waitFor();
+  await host.getByLabel('متن پیام').fill('Klar! بزن بریم');
+  await host.keyboard.press('Enter');
+  await guest.locator('[data-msg]').filter({ hasText: 'Klar!' }).waitFor({ timeout: 8000 });
+  check(true, 'private chat is real time both ways');
+  await host.reload();
+  await host.locator('[data-msg]').filter({ hasText: 'Klar!' }).waitFor();
+  check(true, 'messages are kept after a reload');
+  await sleep(600);
+  await shot(guest, '10-private-chat');
+
+  step = 'invite a friend from room creation';
+  console.log(step);
+  await host.goto(`${WEB}/`);
+  await host.getByRole('button', { name: 'ساخت اتاق' }).first().click();
+  await host.getByText('ساخت اتاق جدید').waitFor();
+  const pick = host.locator('[data-pick]').first();
+  await pick.waitFor();
+  await pick.click();
+  await sleep(300);
+  await shot(host, '11-create-with-invite');
+  await host.getByRole('button', { name: /^ساخت اتاق$/ }).last().click();
+  await host.waitForURL(/\/room\//);
+  const inviteCard = guest.locator('[data-notice="invite"]');
+  await inviteCard.waitFor({ timeout: 8000 });
+  await sleep(600);
+  await shot(guest, '12-invite');
+  await inviteCard.getByRole('button', { name: 'بزن بریم' }).click();
+  await guest.waitForURL(/\/room\//);
+  check(new URL(guest.url()).pathname === new URL(host.url()).pathname, 'invited friend joined the private room without the code');
+  await host.getByText('Reza').first().waitFor();
+  await guest.getByRole('button', { name: 'خروج' }).click();
+  await guest.waitForURL((u) => u.pathname === '/');
+  await host.getByRole('button', { name: 'خروج' }).click();
+  await host.waitForURL((u) => u.pathname === '/');
+  await guest.goto(`${WEB}/chats`);
+  await guest.locator('[data-chat-item]').first().waitFor();
+  check((await guest.locator('[data-chat-item]').count()) >= 2, 'chat list shows private and room chats');
+  await shot(guest, '13-chats');
+
   step = 'other pages';
   console.log(step);
   for (const path of ['/history', '/leaderboard', '/profile', '/mistakes']) {
@@ -198,12 +286,21 @@ try {
   step = 'admin';
   console.log(step);
   const admin = await phonePage(adminSid);
-  for (const path of ['/admin', '/admin/users', '/admin/questions', '/admin/words']) {
+  for (const path of ['/admin', '/admin/users', '/admin/questions', '/admin/words', '/admin/chats']) {
     await admin.goto(`${WEB}${path}`);
     await admin.getByText('پنل مدیریت').waitFor();
     await sleep(800);
     check(true, `${path} opens for admin`);
   }
+  await admin.locator('[data-admin-chat]').first().waitFor();
+  await admin.locator('[data-admin-chat]').first().click();
+  await admin.locator('[data-msg]').first().waitFor();
+  await sleep(700);
+  check(true, 'admin can open and read any chat');
+  await shot(admin, '14-admin-chats');
+  await admin.goto(`${WEB}/admin/words`);
+  await admin.getByText('پنل مدیریت').waitFor();
+  await sleep(800);
   await shot(admin, '06-admin-words');
 
   step = 'console errors';

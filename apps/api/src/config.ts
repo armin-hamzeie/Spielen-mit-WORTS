@@ -31,6 +31,10 @@ export const config = {
   kavenegarTemplate: env('KAVENEGAR_TEMPLATE'),
   kavenegarSender: env('KAVENEGAR_SENDER'),
   anthropicKey: env('ANTHROPIC_API_KEY'),
+  /** Optional: Web Push keys. When empty they are generated once and stored in the database. */
+  vapidPublicKey: env('VAPID_PUBLIC_KEY'),
+  vapidPrivateKey: env('VAPID_PRIVATE_KEY'),
+  vapidSubject: env('VAPID_SUBJECT', 'mailto:admin@localhost'),
   sessionTtlSec: 10 * 24 * 60 * 60,
   sessionCookie: 'worts_sid',
 };

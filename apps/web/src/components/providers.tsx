@@ -6,6 +6,7 @@ import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, 
 import { api, ApiError } from '@/lib/api';
 import { closeSocket, getSocket } from '@/lib/socket';
 import type { Me } from '@/lib/types';
+import { SocialProvider } from './social';
 
 // ───────────── toasts ─────────────
 
@@ -192,7 +193,9 @@ export function Providers({ children }: { children: ReactNode }) {
   }, []);
   return (
     <ToastHost>
-      <AuthProvider>{children}</AuthProvider>
+      <AuthProvider>
+        <SocialProvider>{children}</SocialProvider>
+      </AuthProvider>
     </ToastHost>
   );
 }

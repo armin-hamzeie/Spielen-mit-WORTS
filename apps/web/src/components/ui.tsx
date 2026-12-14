@@ -5,7 +5,8 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { ReactNode, useEffect } from 'react';
 import { fa } from '@/lib/fa';
-import { IBack, IHistory, IHome, ITrophy, IUser } from './Icons';
+import { IBack, IChat, IHome, ITrophy, IUser, IUsers } from './Icons';
+import { useSocial } from './social';
 
 /** Mobile-first frame: full screen on phones, a centred phone-width column on larger screens. */
 export function Screen({ children, className, nav = false }: { children: ReactNode; className?: string; nav?: boolean }) {
@@ -34,22 +35,36 @@ export function Header({ title, back, right }: { title: ReactNode; back?: string
 
 const NAV = [
   { href: '/', label: 'خانه', icon: IHome },
+  { href: '/friends', label: 'دوستان', icon: IUsers },
+  { href: '/chats', label: 'گفتگوها', icon: IChat },
   { href: '/leaderboard', label: 'رتبه‌بندی', icon: ITrophy },
-  { href: '/history', label: 'تاریخچه', icon: IHistory },
   { href: '/profile', label: 'پروفایل', icon: IUser },
 ];
 
 export function BottomNav() {
   const path = usePathname();
+  const { unread } = useSocial();
   return (
     <nav className="fixed inset-x-0 bottom-0 z-40 mx-auto max-w-md px-4 safe-bottom">
-      <div className="flex items-center justify-around rounded-[1.75rem] bg-white px-2 py-2 shadow-card">
+      <div className="flex items-center justify-around gap-1 rounded-[1.75rem] bg-white px-2 py-2 shadow-card">
         {NAV.map(({ href, label, icon: Icon }) => {
           const active = href === '/' ? path === '/' : path.startsWith(href);
           return (
-            <Link key={href} href={href} className="relative flex w-16 flex-col items-center gap-0.5 py-1.5 text-[11px] font-bold" aria-current={active ? 'page' : undefined}>
+            <Link key={href} href={href} className="relative flex min-w-0 flex-1 flex-col items-center gap-0.5 py-1.5 text-[11px] font-bold" aria-current={active ? 'page' : undefined}>
               {active && <motion.span layoutId="nav-pill" className="absolute inset-0 rounded-2xl bg-brand-50" transition={{ type: 'spring', stiffness: 500, damping: 38 }} />}
               <Icon size={22} className={clsx('relative transition-colors', active ? 'text-brand-600' : 'text-slate-400')} />
+              {href === '/chats' && unread > 0 && (
+                <motion.span
+                  key={unread}
+                  initial={{ scale: 0.4 }}
+                  animate={{ scale: 1 }}
+                  transition={{ type: 'spring', stiffness: 600, damping: 18 }}
+                  className="absolute top-0.5 left-1/2 ml-1 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-rose-500 px-1 text-[10px] font-extrabold text-white ring-2 ring-white"
+                  data-unread={unread}
+                >
+                  {unread > 99 ? '۹۹+' : fa(unread)}
+                </motion.span>
+              )}
               <span className={clsx('relative transition-colors', active ? 'text-brand-700' : 'text-slate-400')}>{label}</span>
             </Link>
           );

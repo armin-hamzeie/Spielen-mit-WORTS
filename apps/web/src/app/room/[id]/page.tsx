@@ -7,6 +7,7 @@ import { QuestionCounter, QuestionView } from '@/components/game/QuestionView';
 import { ResultsView } from '@/components/game/ResultsView';
 import { Countdown, ProgressDots, RingTimer, RivalsStrip, TimerPill, useServerNow } from '@/components/game/parts';
 import { WaitingLobby } from '@/components/game/WaitingLobby';
+import { RoomChatButton } from '@/components/chat/RoomChat';
 import { ICheck, IClose } from '@/components/Icons';
 import { useAuth, useToast } from '@/components/providers';
 import { Empty, Header, Screen, Sheet, Spinner } from '@/components/ui';
@@ -101,7 +102,7 @@ export default function RoomPage() {
   if (room.status === 'FINISHED' && g.results) {
     return (
       <Screen>
-        <Header title={room.kind === 'DAILY' ? 'نتیجه چالش روزانه' : 'جدول نتایج'} back="/" />
+        <Header title={room.kind === 'DAILY' ? 'نتیجه چالش روزانه' : 'جدول نتایج'} back="/" right={room.kind === 'MULTI' ? <RoomChatButton roomId={room.id} meId={me.id} title={room.name} /> : undefined} />
         <ResultsView room={room} results={g.results} meId={me.id} onRematch={room.kind === 'MULTI' ? rematch : undefined} rematchBusy={rematchBusy} />
         <RematchBanner rematch={g.rematch} hostSelf={g.rematch?.by.id === me.id} onJoin={joinRematch} />
       </Screen>
@@ -112,7 +113,16 @@ export default function RoomPage() {
   if (room.status === 'WAITING') {
     return (
       <Screen>
-        <Header title={room.name} back right={<button onClick={leave} className="rounded-full glass px-3 py-1.5 text-sm font-bold">خروج</button>} />
+        <Header
+          title={room.name}
+          back
+          right={
+            <div className="flex items-center gap-2">
+              {room.kind === 'MULTI' && <RoomChatButton roomId={room.id} meId={me.id} title={room.name} />}
+              <button onClick={leave} className="rounded-full glass px-3 py-1.5 text-sm font-bold">خروج</button>
+            </div>
+          }
+        />
         <WaitingLobby room={room} meId={me.id} code={g.code} isAdmin={me.isAdmin} onStart={start} starting={starting} onKick={me.isAdmin ? kick : undefined} />
       </Screen>
     );
@@ -122,7 +132,7 @@ export default function RoomPage() {
   if (g.spectator) {
     return (
       <Screen>
-        <Header title={`نظارت: ${room.name}`} back="/admin" />
+        <Header title={`نظارت: ${room.name}`} back="/admin" right={room.kind === 'MULTI' ? <RoomChatButton roomId={room.id} meId={me.id} title={room.name} /> : undefined} />
         <div className="space-y-2.5 px-5">
           {room.endsAt && <div className="flex justify-center"><TimerPill endsAt={room.endsAt} total={room.settings.durationSec * 1000} /></div>}
           {room.players.map((p) => (
@@ -154,6 +164,7 @@ export default function RoomPage() {
         <button aria-label="خروج از بازی" onClick={() => setConfirmLeave(true)} className="grid size-10 place-items-center rounded-full glass">
           <IClose size={20} />
         </button>
+        {room.kind === 'MULTI' && <RoomChatButton roomId={room.id} meId={me.id} title={room.name} />}
         <div className="flex-1 text-center">{q ? <QuestionCounter index={q.index} total={total} /> : <p className="font-extrabold">{room.name}</p>}</div>
         {speed && room.qStartAt && room.qEndsAt ? <RingTimer startAt={room.qStartAt} endsAt={room.qEndsAt} /> : room.endsAt ? <TimerPill endsAt={room.endsAt} total={room.settings.durationSec * 1000} /> : null}
       </div>

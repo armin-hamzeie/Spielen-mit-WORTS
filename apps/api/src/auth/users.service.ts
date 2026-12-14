@@ -1,5 +1,6 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { eq, inArray, sql } from 'drizzle-orm';
+import { eq, inArray, isNull, sql } from 'drizzle-orm';
+import { randomInt } from 'node:crypto';
 import { DB, Db } from '../db/db';
 import { User, users } from '../db/schema';
 import { config } from '../config';
@@ -46,14 +47,47 @@ export class UsersService {
 
   async findOrCreate(phone: string) {
     const existing = await this.byPhone(phone);
-    if (existing) return existing;
+    if (existing) return existing.friendCode ? existing : this.ensureFriendCode(existing);
     const seed = Math.random().toString(36).slice(2, 10);
     const [u] = await this.db
       .insert(users)
       .values({ phone, avatar: `adventurer:${seed}` })
       .onConflictDoNothing()
       .returning();
-    return u ?? (await this.byPhone(phone))!;
+    const created = u ?? (await this.byPhone(phone))!;
+    return created.friendCode ? created : this.ensureFriendCode(created);
+  }
+
+  /** Gives the user a unique 6-digit friend code if they have none yet. */
+  async ensureFriendCode(u: User): Promise<User> {
+    if (u.friendCode) return u;
+    for (let i = 0; i < 20; i++) {
+      const code = String(randomInt(100000, 1000000));
+      try {
+        const [row] = await this.db
+          .update(users)
+          .set({ friendCode: code })
+          .where(sql`${users.id} = ${u.id} and ${users.friendCode} is null`)
+          .returning();
+        return row ?? (await this.byId(u.id))!;
+      } catch (e) {
+        // unique violation: another user has this code, try a new one
+        if ((e as { code?: string }).code !== '23505' && (e as { cause?: { code?: string } }).cause?.code !== '23505') throw e;
+      }
+    }
+    throw new Error('could not allocate a friend code');
+  }
+
+  /** Backfills friend codes for accounts created before friends existed. */
+  async backfillFriendCodes() {
+    const rows = await this.db.select().from(users).where(isNull(users.friendCode));
+    for (const u of rows) await this.ensureFriendCode(u);
+    return rows.length;
+  }
+
+  async byFriendCode(code: string) {
+    const [u] = await this.db.select().from(users).where(eq(users.friendCode, code));
+    return u ?? null;
   }
 
   async update(id: string, patch: Partial<User>) {
