@@ -1,5 +1,6 @@
 'use client';
 import confetti from 'canvas-confetti';
+import { cue } from '@/lib/feedback';
 import { motion } from 'motion/react';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
@@ -23,6 +24,7 @@ export function ResultsView({ room, results, meId, onRematch, rematchBusy }: { r
     const win = mine.rank === 1 && (results.length > 1 || mine.percent >= 70);
     if (!win) return;
     const t = setTimeout(() => {
+      cue('win');
       const colors = ['#ffb547', '#ff8a1f', '#ffffff', '#7f84ea'];
       confetti({ particleCount: 90, spread: 75, origin: { y: 0.35 }, colors, disableForReducedMotion: true });
       setTimeout(() => confetti({ particleCount: 50, angle: 60, spread: 60, origin: { x: 0, y: 0.6 }, colors, disableForReducedMotion: true }), 250);

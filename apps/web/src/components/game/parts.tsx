@@ -1,5 +1,6 @@
 'use client';
 import clsx from 'clsx';
+import { cue } from '@/lib/feedback';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useState } from 'react';
 import { useAuth } from '../providers';
@@ -100,6 +101,9 @@ export function Countdown({ startAt }: { startAt: number }) {
   const left = startAt - now;
   const n = Math.ceil(left / 1000);
   const label = n > 3 ? null : n >= 1 ? fa(n) : 'Los!';
+  useEffect(() => {
+    if (label) cue(label === 'Los!' ? 'go' : 'tick');
+  }, [label]);
   if (left < -600) return null;
   return (
     <div className="fixed inset-0 z-40 grid place-items-center bg-brand-900/60 backdrop-blur-sm">

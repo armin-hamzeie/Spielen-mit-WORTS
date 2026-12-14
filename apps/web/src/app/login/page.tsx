@@ -1,5 +1,6 @@
 'use client';
 import { AnimatePresence, motion } from 'motion/react';
+import { takeNext } from '@/lib/next';
 import { useRouter } from 'next/navigation';
 import { FormEvent, useEffect, useRef, useState } from 'react';
 import { AndroidNotice } from '@/components/AndroidNotice';
@@ -62,7 +63,7 @@ export default function LoginPage() {
       navigator.vibrate?.(20);
       setMe(me);
       toast('خوش آمدی! 👋', 'success');
-      router.replace(me.needsOnboarding ? '/onboarding' : '/');
+      router.replace(me.needsOnboarding ? '/onboarding' : takeNext());
     } catch (err) {
       setError(errMsg(err));
       setCode('');
