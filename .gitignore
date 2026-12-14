@@ -8,3 +8,4 @@ out
 !.env.example
 coverage
 /screenshots-tmp
+dump.rdb
