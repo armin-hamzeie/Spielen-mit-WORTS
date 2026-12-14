@@ -85,7 +85,7 @@ export default function LoginPage() {
       <div className="pointer-events-none absolute -top-24 -left-20 size-72 animate-float rounded-full bg-white/10 blur-2xl" />
       <div className="pointer-events-none absolute top-1/3 -right-24 size-64 animate-float rounded-full bg-accent-400/20 blur-3xl [animation-delay:-3s]" />
 
-      <div className="relative mx-auto flex min-h-dvh max-w-md flex-col px-6 pt-[12dvh] pb-8">
+      <div className="relative mx-auto flex min-h-dvh max-w-md flex-col px-5 pt-[max(1.5rem,8dvh)] pb-6 min-[400px]:px-6">
         <motion.div initial={{ opacity: 0, y: -20, scale: 0.9 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ type: 'spring', stiffness: 200, damping: 20 }}>
           <Logo />
         </motion.div>
@@ -94,7 +94,7 @@ export default function LoginPage() {
         </motion.p>
         <AndroidNotice />
 
-        <div className="mt-auto">
+        <div className="mt-auto pt-6" data-login-card>
           <AnimatePresence mode="wait">
             {step === 'phone' ? (
               <motion.form
@@ -179,7 +179,6 @@ export default function LoginPage() {
               </motion.div>
             )}
           </AnimatePresence>
-          <p className="mt-5 text-center text-xs text-white/60">با ورود، تا ۱۰ روز وارد می‌مانی.</p>
         </div>
       </div>
     </div>

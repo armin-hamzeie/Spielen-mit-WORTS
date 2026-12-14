@@ -9,9 +9,9 @@ import { IBack, IChat, IHome, ITrophy, IUser, IUsers } from './Icons';
 import { useSocial } from './social';
 
 /** Mobile-first frame: full screen on phones, a centred phone-width column on larger screens. */
-export function Screen({ children, className, nav = false }: { children: ReactNode; className?: string; nav?: boolean }) {
+export function Screen({ children, className, nav = false, bg = 'app-bg' }: { children: ReactNode; className?: string; nav?: boolean; bg?: string }) {
   return (
-    <div className="app-bg min-h-dvh">
+    <div className={clsx(bg, 'min-h-dvh')}>
       <div className={clsx('relative mx-auto flex min-h-dvh w-full max-w-md flex-col', nav && 'pb-24', className)}>{children}</div>
       {nav && <BottomNav />}
     </div>
@@ -136,7 +136,13 @@ export function Stepper({ value, onChange, min, max, step = 1, format = (v: numb
   );
 }
 
-export function Toggle({ checked, onChange, label, disabled }: { checked: boolean; onChange: (v: boolean) => void; label?: string; disabled?: boolean }) {
+export function Toggle({ checked, onChange, label, disabled, tone = 'accent' }: { checked: boolean; onChange: (v: boolean) => void; label?: string; disabled?: boolean; tone?: 'accent' | 'brand' }) {
+  if (tone === 'brand')
+    return (
+      <button type="button" role="switch" aria-checked={checked} aria-label={label} disabled={disabled} onClick={() => onChange(!checked)} className={clsx('flex h-8 w-[52px] shrink-0 rounded-full p-[3px] transition-colors duration-200 disabled:opacity-60', checked ? 'justify-end bg-[#4C46D8]' : 'justify-start bg-[#D4D3E3]')}>
+        <motion.span layout transition={{ type: 'spring', stiffness: 600, damping: 34 }} className="size-[26px] rounded-full bg-white shadow-[0_1px_3px_rgba(0,0,0,0.2)]" />
+      </button>
+    );
   return (
     <button type="button" role="switch" aria-checked={checked} aria-label={label} disabled={disabled} onClick={() => onChange(!checked)} className={clsx('relative h-8 w-14 shrink-0 rounded-full transition-colors disabled:opacity-60', checked ? 'bg-accent-500' : 'bg-slate-300')}>
       <motion.span layout transition={{ type: 'spring', stiffness: 600, damping: 34 }} className={clsx('absolute top-1 size-6 rounded-full bg-white shadow', checked ? 'left-1' : 'right-1')} />

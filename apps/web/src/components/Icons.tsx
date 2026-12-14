@@ -41,3 +41,16 @@ export const ICrown = (p: P) => (
   </svg>
 );
 export const ICamera = (p: P) => (<svg {...base(p)}><path d="M4 8a2 2 0 0 1 2-2h2l1.5-2h5L16 6h2a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8Z" /><circle cx="12" cy="13" r="3.5" /></svg>);
+
+// Profile (design 1) icons
+export const ICup = (p: P) => (<svg {...base(p)}><path d="M8 4h8v6a4 4 0 0 1-8 0z" /><path d="M8 6H5a2 2 0 0 0 0 4h3M16 6h3a2 2 0 0 1 0 4h-3M12 14v4M8 20h8" /></svg>);
+export const IMedal = (p: P) => (<svg {...base(p)}><circle cx="12" cy="15" r="6" /><path d="M8.5 10.2 6 3h4l2 5M15.5 10.2 18 3h-4l-2 5" /></svg>);
+export const ITarget = (p: P) => (<svg {...base(p)}><circle cx="12" cy="12" r="9" /><circle cx="12" cy="12" r="5" /><circle cx="12" cy="12" r="1" /></svg>);
+export const IFlameLine = (p: P) => (<svg {...base(p)}><path d="M12 3c1 3 5 5.5 5 10a5 5 0 0 1-10 0c0-2.5 1.2-4 2.5-5 0 2 1 3.2 2.5 3.2 0-3-1.5-5.2 0-8.2z" /></svg>);
+export const IDiamond = (p: P) => (<svg {...base(p)}><path d="M6 3h12l4 6-10 12L2 9z" /><path d="M2 9h20" /></svg>);
+export const IPencil = (p: P) => (<svg {...base(p)}><path d="M17 3a2.8 2.8 0 0 1 4 4L7.5 20.5 2 22l1.5-5.5z" /></svg>);
+export const INotebook = (p: P) => (<svg {...base(p)}><path d="M4 4.5A1.5 1.5 0 0 1 5.5 3H20v15H5.5A1.5 1.5 0 0 0 4 19.5z" /><path d="M4 19.5A1.5 1.5 0 0 0 5.5 21H20v-3" /></svg>);
+export const ISound = (p: P) => (<svg {...base(p)}><path d="M11 5 6 9H3v6h3l5 4z" /><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13" /></svg>);
+export const IBellLine = (p: P) => (<svg {...base(p)}><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" /><path d="M10.3 21a1.9 1.9 0 0 0 3.4 0" /></svg>);
+export const IChevronLeft = (p: P) => (<svg {...base(p)}><path d="m15 18-6-6 6-6" /></svg>);
+export const IShieldTall = (p: P) => (<svg {...base(p)}><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /></svg>);

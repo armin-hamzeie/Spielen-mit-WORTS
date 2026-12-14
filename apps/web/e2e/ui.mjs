@@ -263,6 +263,18 @@ try {
     await host.goto(`${WEB}${path}`);
     await sleep(1200);
     check(new URL(host.url()).pathname === path, `${path} opens`);
+    if (path === '/profile') {
+      // design 1 «کارت قهرمان»: hero card, masked phone, stats, level picker and settings rows
+      await host.locator('[data-profile="hero-v1"] [data-profile-stats] .text-xl').first().waitFor();
+      check((await host.locator('[data-profile-stats] > div').count()) === 4, 'profile shows four stats');
+      check(/•••/.test(await host.locator('[data-profile="hero-v1"] p[dir=ltr]').first().innerText()), 'profile phone is masked');
+      await host.locator('[data-profile-level] button').nth(2).click();
+      await sleep(400);
+      check((await host.locator('[data-profile-level] button').nth(2).getAttribute('aria-pressed')) === 'true', 'profile level picker works');
+      const wide = await host.evaluate(() => [...document.querySelectorAll('[data-profile] *')].filter((e) => e.getBoundingClientRect().right > innerWidth + 1).length);
+      check(wide === 0, 'profile has nothing wider than the screen');
+      await shot(host, '14-profile');
+    }
   }
   step = 'daily challenge';
   console.log(step);
