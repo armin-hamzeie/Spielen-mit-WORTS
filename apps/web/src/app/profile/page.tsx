@@ -1,15 +1,16 @@
 'use client';
 import { motion } from 'motion/react';
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { Avatar } from '@/components/Avatar';
 import { AvatarPicker } from '@/components/AvatarPicker';
 import { IBook, IEdit, IFlame, IGem, ILogout, IShield, ITrophy } from '@/components/Icons';
 import { useAuth, useToast } from '@/components/providers';
-import { Header, Screen, Segmented, Sheet, Spinner } from '@/components/ui';
+import { Header, Screen, Segmented, Sheet, Spinner, Toggle } from '@/components/ui';
 import { api, errMsg } from '@/lib/api';
 import { fa, faNum } from '@/lib/fa';
 import { LEVELS, type Level, type Me } from '@/lib/types';
+import { cue, setSoundOn, soundOn } from '@/lib/feedback';
 
 interface Stats { games: number; wins: number; accuracy: number; mistakesOpen: number; mistakesMastered: number; streak: number; bestStreak: number; xp: number }
 
@@ -100,6 +101,8 @@ export default function Profile() {
         <Segmented layoutId="pf-level" value={me.preferredLevel} onChange={setLevel} options={LEVELS.map((l) => ({ value: l, label: <span className="de">{l}</span> }))} />
       </div>
 
+      <SoundSetting />
+
       <button onClick={logout} className="mx-5 mt-4 flex items-center justify-center gap-2 rounded-2xl glass py-3.5 font-bold text-white/90">
         <ILogout size={18} /> خروج از حساب
       </button>
@@ -112,5 +115,28 @@ export default function Profile() {
         </div>
       </Sheet>
     </Screen>
+  );
+}
+
+const noopSubscribe = () => () => {};
+function SoundSetting() {
+  const stored = useSyncExternalStore(noopSubscribe, soundOn, () => true);
+  const [override, setOverride] = useState<boolean | null>(null);
+  const on = override ?? stored;
+  return (
+    <div className="card mx-5 mt-4 flex items-center justify-between p-4">
+      <div>
+        <p className="font-extrabold">صدا و لرزش</p>
+        <p className="text-xs text-slate-500">صدای کوتاه برای جواب درست و غلط</p>
+      </div>
+      <Toggle
+        checked={on}
+        onChange={(v) => {
+          setSoundOn(v);
+          setOverride(v);
+          if (v) cue('tap');
+        }}
+      />
+    </div>
   );
 }

@@ -45,6 +45,7 @@ async function phonePage(sid) {
   p.on('console', (m) => m.type() === 'error' && !/favicon|ERR_ABORTED|401|Unauthorized/.test(m.text()) && errors.push(`${p.url()} console: ${m.text()}`));
   return p;
 }
+const sidOf = async (p) => (await p.context().cookies()).find((c) => c.name === 'worts_sid')?.value;
 const shot = (p, name) => p.screenshot({ path: `${SHOTS}/${name}.png` });
 const latin = (s) => s.replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/\D/g, '');
 
@@ -105,6 +106,23 @@ try {
   await host.getByText('Reza').first().waitFor();
   check(true, 'host sees guest in lobby in real time');
 
+  step = 'invite link';
+  console.log(step);
+  const invited = await phonePage();
+  await invited.goto(`${WEB}/join/${roomCode}`);
+  await invited.waitForURL(/\/login/);
+  const invitedPhone = phoneNo(3);
+  await invited.locator('#phone').fill(invitedPhone);
+  await invited.getByRole('button', { name: 'دریافت کد' }).click();
+  await invited.getByLabel('کد تأیید').waitFor({ state: 'attached' });
+  await invited.getByLabel('کد تأیید').fill(await codeFor(invitedPhone));
+  await invited.waitForURL(/\/onboarding/);
+  await invited.getByPlaceholder('مثلاً سارا').fill('Mina');
+  await invited.getByRole('button', { name: 'بزن بریم!' }).click();
+  await invited.waitForURL(/\/room\//, { timeout: 15000 });
+  await host.getByText('Mina').first().waitFor();
+  check(true, 'new user opened the invite link, logged in and landed in the room');
+
   step = 'play';
   console.log(step);
   await host.getByRole('button', { name: /شروع بازی/ }).click();
@@ -112,6 +130,19 @@ try {
   await guest.locator('[data-answer]').first().waitFor({ timeout: 15000 });
   check(true, 'both players got the first question');
   await shot(host, '03-question');
+  await invited.locator('[data-answer]').first().waitFor({ timeout: 15000 });
+
+  step = 'admin kicks a player mid-game';
+  console.log(step);
+  const adminSid = await apiLogin(ADMIN, 'Admin');
+  const roomId = new URL(host.url()).pathname.split('/').pop();
+  const minaId = (await (await fetch(`${API}/api/auth/me`, { headers: { cookie: `worts_sid=${await sidOf(invited)}` } })).json()).id;
+  const kick = await fetch(`${API}/api/admin/rooms/${roomId}/kick`, { method: 'POST', headers: { cookie: `worts_sid=${adminSid}`, 'content-type': 'application/json' }, body: JSON.stringify({ userId: minaId }) });
+  check(kick.ok, 'admin kick accepted');
+  await invited.waitForURL((u) => u.pathname === '/', { timeout: 10000 });
+  check(true, 'kicked player is sent home right away');
+
+  step = 'play';
   await Promise.all([playAll(host, () => 0), playAll(guest, (i, n) => (i + 1) % n)]);
 
   step = 'results';
@@ -134,13 +165,39 @@ try {
     await sleep(1200);
     check(new URL(host.url()).pathname === path, `${path} opens`);
   }
+  step = 'daily challenge';
+  console.log(step);
+  await host.goto(`${WEB}/`);
+  await host.getByRole('button', { name: 'شروع' }).click();
+  await host.waitForURL(/\/room\//);
+  await host.locator('[data-answer]').first().waitFor({ timeout: 15000 });
+  await playAll(host, () => 0);
+  await host.getByRole('button', { name: 'نتایج' }).waitFor({ timeout: 20000 });
+  check(true, 'daily challenge played to the end');
+  await host.goto(`${WEB}/`);
+  await host.getByRole('link', { name: 'نتیجه' }).waitFor();
+  check(true, 'home shows the daily challenge as done');
+
+  step = 'mistakes practice';
+  console.log(step);
+  await host.goto(`${WEB}/mistakes`);
+  const practiceBtn = host.getByRole('button', { name: /^تمرین/ });
+  await practiceBtn.waitFor();
+  await practiceBtn.click();
+  await host.waitForURL(/\/room\//);
+  await host.locator('[data-answer]').first().waitFor({ timeout: 15000 });
+  await playAll(host, () => 0);
+  await host.getByRole('button', { name: 'نتایج' }).waitFor({ timeout: 20000 });
+  check(true, 'practice round from the mistakes notebook played to the end');
+  await shot(host, '07-practice-results');
+
   await host.goto(`${WEB}/admin`);
   await sleep(1200);
   check(new URL(host.url()).pathname !== '/admin', 'non-admin is kept out of /admin');
 
   step = 'admin';
   console.log(step);
-  const admin = await phonePage(await apiLogin(ADMIN, 'Admin'));
+  const admin = await phonePage(adminSid);
   for (const path of ['/admin', '/admin/users', '/admin/questions', '/admin/words']) {
     await admin.goto(`${WEB}${path}`);
     await admin.getByText('پنل مدیریت').waitFor();

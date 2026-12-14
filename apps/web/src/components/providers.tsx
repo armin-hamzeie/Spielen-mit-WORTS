@@ -1,5 +1,6 @@
 'use client';
 import { AnimatePresence, motion } from 'motion/react';
+import { rememberNext, takeNext } from '@/lib/next';
 import { usePathname, useRouter } from 'next/navigation';
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { api, ApiError } from '@/lib/api';
@@ -101,9 +102,13 @@ function AuthProvider({ children }: { children: ReactNode }) {
   // Route guard
   useEffect(() => {
     if (loading) return;
-    if (!me && !PUBLIC.includes(pathname)) router.replace('/login');
-    else if (me?.needsOnboarding && pathname !== '/onboarding') router.replace('/onboarding');
-    else if (me && pathname === '/login') router.replace('/');
+    if (!me && !PUBLIC.includes(pathname)) {
+      rememberNext(pathname);
+      router.replace('/login');
+    } else if (me?.needsOnboarding && pathname !== '/onboarding') {
+      rememberNext(pathname);
+      router.replace('/onboarding');
+    } else if (me && pathname === '/login') router.replace(takeNext());
     else if (pathname.startsWith('/admin') && me && !me.isAdmin) router.replace('/');
   }, [loading, me, pathname, router]);
 

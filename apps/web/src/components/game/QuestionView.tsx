@@ -1,5 +1,6 @@
 'use client';
 import clsx from 'clsx';
+import { cue } from '@/lib/feedback';
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useRef, useState } from 'react';
 import { fa } from '@/lib/fa';
@@ -58,7 +59,7 @@ export function QuestionView({ question, onAnswer, onDone, revealIndex, locked }
     }
     if (res.stale) return;
     setFb(res);
-    navigator.vibrate?.(res.correct ? 18 : [40, 50, 40]);
+    cue(res.correct ? 'correct' : 'wrong');
     // keep the feedback on screen a moment, a little longer when wrong so the right answer sinks in
     setTimeout(() => {
       if (doneRef.current) return;

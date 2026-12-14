@@ -1,5 +1,6 @@
 'use client';
 import { motion } from 'motion/react';
+import { takeNext } from '@/lib/next';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Avatar } from '@/components/Avatar';
@@ -34,7 +35,7 @@ export default function Onboarding() {
       await api('/me/level', { body: { level } });
       const updated = await api<Me>('/auth/profile', { method: 'PATCH', body: { displayName: name.trim(), avatar } });
       setMe(updated);
-      router.replace('/');
+      router.replace(takeNext());
     } catch (e) {
       toast(errMsg(e), 'error');
     } finally {

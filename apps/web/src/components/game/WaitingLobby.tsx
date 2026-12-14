@@ -14,7 +14,9 @@ export function WaitingLobby({ room, meId, code, isAdmin, onStart, starting, onK
   const isHost = room.hostId === meId;
   const slots = Array.from({ length: room.settings.maxPlayers });
   const [copied, setCopied] = useState(false);
-  const shareText = `بیا با هم آلمانی بازی کنیم! 🎯\nاتاق «${room.name}» در Spielen mit WORTS\nکد ورود: ${code}\n${typeof location !== 'undefined' ? location.origin : ''}`;
+  const origin = typeof location !== 'undefined' ? location.origin : '';
+  const link = room.isPrivate && code ? `${origin}/join/${code}` : `${origin}/room/${room.id}`;
+  const shareText = `بیا با هم آلمانی بازی کنیم! 🎯\nاتاق «${room.name}» در Spielen mit WORTS${room.isPrivate && code ? `\nکد ورود: ${code}` : ''}\n${link}`;
 
   async function copy() {
     if (!code) return;
@@ -24,7 +26,7 @@ export function WaitingLobby({ room, meId, code, isAdmin, onStart, starting, onK
     setTimeout(() => setCopied(false), 1500);
   }
   async function share() {
-    if (navigator.share) await navigator.share({ text: shareText }).catch(() => undefined);
+    if (navigator.share) await navigator.share({ title: 'Spielen mit WORTS', text: shareText }).catch(() => undefined);
     else {
       await navigator.clipboard?.writeText(shareText).catch(() => undefined);
       toast('متن دعوت کپی شد', 'success');
@@ -65,6 +67,12 @@ export function WaitingLobby({ room, meId, code, isAdmin, onStart, starting, onK
             </button>
           </div>
         </motion.div>
+      )}
+
+      {!room.isPrivate && room.players.length < room.settings.maxPlayers && (
+        <button onClick={share} className="btn-white mx-auto mt-5 py-2.5 text-sm">
+          <IShare size={18} /> دعوت دوستان به این اتاق
+        </button>
       )}
 
       <div className="mt-6 flex items-center justify-between">
