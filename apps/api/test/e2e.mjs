@@ -12,7 +12,7 @@ async function login(phone) {
   const r = await fetch(`${API}/api/auth/request-code`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ phone }) });
   assert.equal(r.status, 200, await r.text());
   await sleep(150);
-  const m = [...readFileSync(LOG, 'utf8').matchAll(new RegExp(`Login code for ${phone}: (\\d{5})`, 'g'))].pop();
+  const m = [...readFileSync(LOG, 'utf8').matchAll(new RegExp(`Login code for ${phone}: (\\d{4})`, 'g'))].pop();
   const v = await fetch(`${API}/api/auth/verify`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ phone, code: m[1] }) });
   assert.equal(v.status, 200, await v.text());
   const cookie = v.headers.get('set-cookie').split(';')[0];

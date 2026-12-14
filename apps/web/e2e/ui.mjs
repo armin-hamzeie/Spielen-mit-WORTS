@@ -22,7 +22,7 @@ const check = (ok, msg) => {
 };
 async function codeFor(phone) {
   for (let i = 0; i < 40; i++) {
-    const m = [...readFileSync(LOG, 'utf8').matchAll(new RegExp(`Login code for ${phone}: (\\d{5})`, 'g'))].pop();
+    const m = [...readFileSync(LOG, 'utf8').matchAll(new RegExp(`Login code for ${phone}: (\\d{4})`, 'g'))].pop();
     if (m) return m[1];
     await sleep(150);
   }

@@ -29,6 +29,7 @@ export const config = {
   trustProxy: env('TRUST_PROXY', 'loopback, linklocal, uniquelocal'),
   kavenegarKey: env('KAVENEGAR_API_KEY'),
   kavenegarTemplate: env('KAVENEGAR_TEMPLATE'),
+  kavenegarSender: env('KAVENEGAR_SENDER'),
   anthropicKey: env('ANTHROPIC_API_KEY'),
   sessionTtlSec: 10 * 24 * 60 * 60,
   sessionCookie: 'worts_sid',

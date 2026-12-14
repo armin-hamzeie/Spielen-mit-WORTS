@@ -17,7 +17,7 @@ const phoneSchema = z.object({
     .max(30)
     .transform((v, ctx) => normalizePhone(v) ?? (ctx.addIssue({ code: 'custom', message: 'شماره موبایل نامعتبر است' }), z.NEVER)),
 });
-const verifySchema = phoneSchema.extend({ code: z.string().regex(/^\d{5}$/) });
+const verifySchema = phoneSchema.extend({ code: z.string().regex(/^\d{4}$/) });
 const profileSchema = z.object({
   displayName: z.string().trim().min(2).max(24).optional(),
   avatar: z.string().regex(/^[a-z-]+:[a-zA-Z0-9]{1,24}$/).optional(),
@@ -57,7 +57,7 @@ export class AuthController {
       const ttl = await this.redis.ttl(`otpwait:${phone}`);
       throw new TooManyRequestsException({ message: `لطفاً ${ttl} ثانیه دیگر دوباره تلاش کنید`, retryAfter: ttl });
     }
-    const code = String(randomInt(10000, 100000));
+    const code = String(randomInt(1000, 10000));
     await this.redis.set(`otp:${phone}`, JSON.stringify({ h: hash(code).toString('hex'), a: 0 }), 'EX', 600);
     try {
       await this.sms.sendLoginCode(phone, code);

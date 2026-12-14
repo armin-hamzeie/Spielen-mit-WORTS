@@ -73,9 +73,9 @@ export default function LoginPage() {
   }
 
   function onCode(v: string) {
-    const clean = toLatin(v).replace(/\D/g, '').slice(0, 5);
+    const clean = toLatin(v).replace(/\D/g, '').slice(0, 4);
     setCode(clean);
-    if (clean.length === 5) verify(clean);
+    if (clean.length === 4) verify(clean);
   }
 
   return (
@@ -135,7 +135,7 @@ export default function LoginPage() {
               >
                 <p className="text-lg font-extrabold text-brand-800">کد تأیید</p>
                 <p className="mt-1 text-sm text-slate-500">
-                  کد ۵ رقمی ارسال‌شده به <span className="de font-semibold text-slate-700" dir="ltr">{fa(toLatin(phone))}</span> را وارد کن.
+                  کد ۴ رقمی ارسال‌شده به <span className="de font-semibold text-slate-700" dir="ltr">{fa(toLatin(phone))}</span> را وارد کن.
                 </p>
                 <div className="relative mt-5" dir="ltr" onClick={() => codeRef.current?.focus()}>
                   <input
@@ -148,7 +148,7 @@ export default function LoginPage() {
                     className="absolute inset-0 opacity-0"
                   />
                   <div className="flex justify-between gap-2">
-                    {Array.from({ length: 5 }).map((_, i) => (
+                    {Array.from({ length: 4 }).map((_, i) => (
                       <motion.div
                         key={i}
                         animate={code.length === i ? { scale: 1.06 } : { scale: 1 }}
