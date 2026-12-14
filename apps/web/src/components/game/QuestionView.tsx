@@ -115,7 +115,7 @@ export function QuestionView({ question, onAnswer, onDone, revealIndex, locked }
       {/* answers: thumb zone, full width so long answers wrap nicely */}
       <div className="mt-auto px-5 pt-5 pb-6">
         {isArticle ? (
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-3 gap-3" dir="ltr">
             {question.options.map((o, i) => {
               const s = state(i);
               return (

@@ -88,12 +88,13 @@ export function useRoom(roomId: string) {
     const onQuestion = (d: { question: PublicQuestion; qStartAt: number; qEndsAt: number }) => {
       // speed race: show the next question once the reveal pause is over
       pendingQuestion.current = { q: d.question, at: d.qStartAt };
-      setRoom((r) => (r ? { ...r, currentIdx: d.question.index, qStartAt: d.qStartAt, qEndsAt: d.qEndsAt } : r));
       const delay = Math.max(0, d.qStartAt - now());
       setTimeout(() => {
         if (pendingQuestion.current?.q.index === d.question.index) {
+          // switch the question, its timer and the progress together, after the reveal pause
           setReveal(null);
           setQuestion(d.question);
+          setRoom((r) => (r ? { ...r, currentIdx: d.question.index, qStartAt: d.qStartAt, qEndsAt: d.qEndsAt } : r));
         }
       }, delay);
     };

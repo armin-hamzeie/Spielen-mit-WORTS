@@ -37,7 +37,7 @@ export function TimerPill({ endsAt, total }: { endsAt: number; total: number }) 
 export function RingTimer({ startAt, endsAt }: { startAt: number; endsAt: number }) {
   const now = useServerNow(100);
   const total = endsAt - startAt;
-  const left = Math.max(0, endsAt - now);
+  const left = Math.min(total, Math.max(0, endsAt - now));
   const pct = total > 0 ? left / total : 0;
   const r = 20;
   const c = 2 * Math.PI * r;

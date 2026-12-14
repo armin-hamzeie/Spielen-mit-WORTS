@@ -1,6 +1,6 @@
 import { Fragment } from 'react';
 
-const LATIN = /([A-Za-zÄÖÜäöüß][A-Za-zÄÖÜäöüß0-9'’\-]*(?:[ ,.!?;:„“"()_]+[A-Za-zÄÖÜäöüß0-9'’\-]+)*[.!?…]?)/g;
+const LATIN = /((?:\u200e?-)?[A-Za-zÄÖÜäöüß][A-Za-zÄÖÜäöüß0-9'’\-]*(?:[ ,.!?;:„“"()_]+[A-Za-zÄÖÜäöüß0-9'’\-]+)*[.!?…]?)/g;
 const PERSIAN = /([؀-ۿ‌][؀-ۿ‌\s،؛.]*[؀-ۿ‌])/g;
 
 const latinCount = (s: string) => s.match(/[A-Za-zÄÖÜäöüß]/g)?.length ?? 0;
