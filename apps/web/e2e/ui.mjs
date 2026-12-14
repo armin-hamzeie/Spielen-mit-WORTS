@@ -75,11 +75,16 @@ try {
   await host.getByLabel('کد تأیید').fill(await codeFor(hostPhone));
   await host.waitForURL(/\/onboarding/);
   check(true, 'code accepted, onboarding shown');
+  // a "bigSmile" avatar (capital letter in its id) used to make saving the profile fail
+  await host.locator('button[aria-pressed]:has(img[src*="/avatar/bigSmile/"])').first().click();
+  await host.getByPlaceholder('مثلاً سارا').fill('Sara Müller');
+  check((await host.locator('#name').getAttribute('dir')) === 'auto', 'name field follows the typed language');
   await host.getByPlaceholder('مثلاً سارا').fill('Sara');
   await host.getByRole('button', { name: 'بزن بریم!' }).click();
   await host.waitForURL((u) => u.pathname === '/');
   await host.getByText('Sara').first().waitFor();
-  check(true, 'profile saved, home shown');
+  check(true, 'profile saved with a bigSmile avatar and an English name, home shown');
+  check((await host.locator('img[src*="/avatar/bigSmile/"]').count()) > 0, 'avatars are drawn on the server, not in the browser');
   await shot(host, '01-home');
 
   step = 'create room';
@@ -136,6 +141,12 @@ try {
   await invited.getByLabel('کد تأیید').fill(await codeFor(invitedPhone));
   await invited.waitForURL(/\/onboarding/);
   await invited.getByPlaceholder('مثلاً سارا').fill('Mina');
+  // own picture from the phone: cropped to a square and shrunk before upload
+  const picture = await invited.screenshot({ clip: { x: 0, y: 0, width: 400, height: 260 } });
+  await invited.locator('input[type=file]').setInputFiles({ name: 'me.png', mimeType: 'image/png', buffer: picture });
+  await invited.locator('button[aria-pressed="true"] img[src^="/api/avatars/"]').waitFor({ timeout: 10000 });
+  check(true, 'own photo uploaded and selected as avatar');
+  await shot(invited, '00-onboarding-photo');
   await invited.getByRole('button', { name: 'بزن بریم!' }).click();
   await invited.waitForURL(/\/room\//, { timeout: 15000 });
   await host.getByText('Mina').first().waitFor();

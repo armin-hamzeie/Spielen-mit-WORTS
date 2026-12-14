@@ -64,7 +64,7 @@ export function CreateRoomSheet({ open, onClose }: { open: boolean; onClose: () 
     <Sheet open={open} onClose={onClose} title="ساخت اتاق جدید">
       <div className="space-y-5">
         <Field label="اسم اتاق">
-          <input value={name} onChange={(e) => setName(e.target.value)} maxLength={40} className="w-full rounded-2xl border-2 border-slate-200 bg-slate-50 px-4 py-3 outline-none focus:border-brand-400 focus:bg-white" />
+          <input dir="auto" value={name} onChange={(e) => setName(e.target.value)} maxLength={40} className="w-full rounded-2xl border-2 border-slate-200 bg-slate-50 px-4 py-3 outline-none focus:border-brand-400 focus:bg-white" />
         </Field>
 
         <Field label="سطح زبان">

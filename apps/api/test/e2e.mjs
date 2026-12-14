@@ -185,6 +185,44 @@ async function social() {
 }
 await social();
 
+// ── content editors: the main admin lets a user add questions and words (nothing else) ──
+async function editors() {
+  const admin = await login(process.env.ADMIN_PHONE ?? '09120000000');
+  const ed = await login('09124444444');
+  await ed.call('PATCH', '/auth/profile', { displayName: 'Editor' });
+  const edMe = await ed.call('GET', '/auth/me');
+  assert.equal(edMe.canEditContent, false);
+  await assert.rejects(ed.call('GET', '/admin/questions'), /403/);
+  const changed = new Promise((res) => ed.socket.once('me:changed', res));
+  await admin.call('POST', `/admin/users/${edMe.id}/editor`, { editor: true });
+  await changed;
+  const me2 = await ed.call('GET', '/auth/me');
+  assert.equal(me2.isEditor, true);
+  assert.equal(me2.canEditContent, true);
+  assert.equal(me2.isAdmin, false);
+  const q = await ed.call('POST', '/admin/questions', { type: 'GRAMMAR', level: 'A1', prompt: 'Ich ___ müde.', options: ['bin', 'bist', 'ist', 'sind'], correctIndex: 0 });
+  const w = await ed.call('POST', '/admin/words', { level: 'A1', german: `Testwort${Date.now()}`, article: 'das', persian: 'واژه آزمایشی' });
+  const imp = await ed.call('POST', '/admin/words/import', { csv: `A2,Prüfwort${Date.now()},das,,واژه دوم,` });
+  assert.equal(imp.imported, 1);
+  const list = await ed.call('GET', '/admin/questions?q=müde');
+  assert.equal(list.items.find((x) => x.id === q.id)?.createdByName, 'Editor');
+  // editing, deleting and the rest of the panel stay with the main admin
+  await assert.rejects(ed.call('PATCH', `/admin/questions/${q.id}`, { type: 'GRAMMAR', level: 'A1', prompt: 'x', options: ['a', 'b'], correctIndex: 0 }), /403/);
+  await assert.rejects(ed.call('DELETE', `/admin/words/${w.id}`), /403/);
+  await assert.rejects(ed.call('GET', '/admin/users'), /403/);
+  await assert.rejects(ed.call('GET', '/admin/chats'), /403/);
+  await assert.rejects(ed.call('GET', '/admin/overview'), /403/);
+  // take the role away again
+  await admin.call('POST', `/admin/users/${edMe.id}/editor`, { editor: false });
+  await assert.rejects(ed.call('POST', '/admin/questions', { type: 'GRAMMAR', level: 'A1', prompt: 'y', options: ['a', 'b'], correctIndex: 0 }), /403/);
+  await admin.call('DELETE', `/admin/questions/${q.id}`);
+  await admin.call('DELETE', `/admin/words/${w.id}`);
+  admin.socket.close();
+  ed.socket.close();
+  console.log('content editors OK');
+}
+await editors();
+
 a.socket.close();
 b.socket.close();
 console.log('E2E OK');

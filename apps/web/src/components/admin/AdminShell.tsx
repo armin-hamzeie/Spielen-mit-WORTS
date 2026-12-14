@@ -9,18 +9,24 @@ import { useAuth } from '../providers';
 import { Spinner } from '../ui';
 
 const TABS = [
-  { href: '/admin', label: 'داشبورد زنده' },
-  { href: '/admin/users', label: 'کاربران' },
-  { href: '/admin/questions', label: 'سوال‌ها' },
-  { href: '/admin/words', label: 'بانک لغت' },
-  { href: '/admin/chats', label: 'چت‌ها' },
+  { href: '/admin', label: 'داشبورد زنده', editor: false },
+  { href: '/admin/users', label: 'کاربران', editor: false },
+  { href: '/admin/questions', label: 'سوال‌ها', editor: true },
+  { href: '/admin/words', label: 'بانک لغت', editor: true },
+  { href: '/admin/chats', label: 'چت‌ها', editor: false },
 ];
+
+/** Main admin may edit and delete; a content editor may only add. */
+export function useCanManage() {
+  return !!useAuth().me?.isAdmin;
+}
 
 /** Admin pages use the full width on desktop while staying usable on a phone. */
 export function AdminShell({ children, title, actions }: { children: ReactNode; title: string; actions?: ReactNode }) {
   const path = usePathname();
   const { me } = useAuth();
-  if (!me?.isAdmin)
+  const allowed = me?.isAdmin || (me?.canEditContent && (path.startsWith('/admin/questions') || path.startsWith('/admin/words')));
+  if (!me || !allowed)
     return (
       <div className="app-bg grid min-h-dvh place-items-center">
         <Spinner />
@@ -31,10 +37,10 @@ export function AdminShell({ children, title, actions }: { children: ReactNode; 
       <div className="mx-auto max-w-6xl px-4 pb-16">
         <header className="flex items-center gap-3 py-4">
           <Link href="/" className="rounded-full glass px-3 py-1.5 text-sm font-bold">→ اپ</Link>
-          <h1 className="flex items-center gap-2 text-xl font-extrabold"><AppIcon size={30} /> پنل مدیریت</h1>
+          <h1 className="flex items-center gap-2 text-xl font-extrabold"><AppIcon size={30} /> {me.isAdmin ? 'پنل مدیریت' : 'پنل محتوا'}</h1>
         </header>
         <nav className="no-scrollbar flex gap-1 overflow-x-auto rounded-2xl bg-white/10 p-1">
-          {TABS.map((t) => {
+          {TABS.filter((t) => me.isAdmin || t.editor).map((t) => {
             const active = t.href === '/admin' ? path === '/admin' : path.startsWith(t.href);
             return (
               <Link key={t.href} href={t.href} className="relative shrink-0 rounded-xl px-4 py-2 text-sm font-bold">

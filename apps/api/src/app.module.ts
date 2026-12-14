@@ -1,5 +1,7 @@
 import { Module } from '@nestjs/common';
 import { AdminController } from './admin/admin.controller';
+import { ContentController } from './admin/content.controller';
+import { AvatarsController } from './avatars/avatars.controller';
 import { AuthModule } from './auth/auth.module';
 import { InfraModule } from './common/infra.module';
 import { GameGateway } from './game/game.gateway';
@@ -21,7 +23,7 @@ import { AdminChatsController, SocialController } from './social/social.controll
 
 @Module({
   imports: [InfraModule, AuthModule],
-  controllers: [HealthController, RoomsController, HistoryController, AdminController, SocialController, AdminChatsController],
+  controllers: [HealthController, RoomsController, HistoryController, AdminController, ContentController, AvatarsController, SocialController, AdminChatsController],
   providers: [SeedService, RealtimeService, PresenceService, ResultsService, QuestionBankService, GameService, GameGateway, ReviewService, AiReviewService, PushService, ChatService, FriendsService],
 })
 export class AppModule {}

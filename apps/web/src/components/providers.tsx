@@ -110,7 +110,12 @@ function AuthProvider({ children }: { children: ReactNode }) {
       rememberNext(pathname);
       router.replace('/onboarding');
     } else if (me && pathname === '/login') router.replace(takeNext());
-    else if (pathname.startsWith('/admin') && me && !me.isAdmin) router.replace('/');
+    else if (pathname.startsWith('/admin') && me && !me.isAdmin) {
+      // content editors only see the questions and words pages
+      const contentPage = pathname.startsWith('/admin/questions') || pathname.startsWith('/admin/words');
+      if (!me.canEditContent) router.replace('/');
+      else if (!contentPage) router.replace('/admin/questions');
+    }
   }, [loading, me, pathname, router]);
 
   // Socket lifecycle tied to the session
@@ -140,6 +145,9 @@ function AuthProvider({ children }: { children: ReactNode }) {
     s.on('account:banned', onBlocked);
     s.on('account:suspended', onBlocked);
     s.on('connect_error', onConnectError);
+    // the main admin changed this user's role
+    const onMeChanged = () => void refresh();
+    s.on('me:changed', onMeChanged);
     if (!s.connected) s.connect();
     // NTP-style clock sync: keep the smallest round-trip sample
     let best = Infinity;
@@ -165,6 +173,7 @@ function AuthProvider({ children }: { children: ReactNode }) {
       s.off('account:banned', onBlocked);
       s.off('account:suspended', onBlocked);
       s.off('connect_error', onConnectError);
+      s.off('me:changed', onMeChanged);
       s.off('connect', onConnectSync);
     };
   }, [me?.id]); // eslint-disable-line react-hooks/exhaustive-deps

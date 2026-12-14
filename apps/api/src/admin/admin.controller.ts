@@ -4,37 +4,15 @@ import { z } from 'zod';
 import { AdminGuard } from '../auth/auth.guard';
 import { SessionsService } from '../auth/sessions.service';
 import { isAdmin, UsersService } from '../auth/users.service';
-import { parseCsv } from '../common/csv';
 import { parse } from '../common/util';
 import { DB, Db } from '../db/db';
-import { ARTICLES, GAME_MODES, LEVELS, QUESTION_TYPES, questions, roomPlayers, rooms, users, words } from '../db/schema';
+import { avatarImages, GAME_MODES, LEVELS, QUESTION_TYPES, questions, roomPlayers, rooms, users, words } from '../db/schema';
 import { GameService } from '../game/game.service';
 import { PresenceService } from '../game/presence.service';
 import { RealtimeService } from '../game/realtime.service';
 import { todayStr } from '../game/results.service';
 
-const questionSchema = z
-  .object({
-    type: z.enum(QUESTION_TYPES),
-    level: z.enum(LEVELS),
-    prompt: z.string().trim().min(1).max(500),
-    options: z.array(z.string().trim().min(1).max(300)).min(2).max(4),
-    correctIndex: z.number().int().min(0).max(3),
-    explanation: z.string().trim().max(1000).nullish(),
-    tags: z.array(z.string().max(30)).max(10).default([]),
-    active: z.boolean().default(true),
-  })
-  .refine((q) => q.correctIndex < q.options.length, { message: 'گزینه درست خارج از محدوده است', path: ['correctIndex'] });
-
-const wordSchema = z.object({
-  level: z.enum(LEVELS),
-  german: z.string().trim().min(1).max(80),
-  article: z.enum(ARTICLES).nullish(),
-  plural: z.string().trim().max(80).nullish(),
-  persian: z.string().trim().min(1).max(120),
-  example: z.string().trim().max(300).nullish(),
-  active: z.boolean().default(true),
-});
+import { questionSchema, wordSchema } from './content.controller';
 
 const PAGE = 30;
 
@@ -133,6 +111,29 @@ export class AdminController {
     return this.usersSvc.update(id, { status: 'ACTIVE', suspendedUntil: null, statusReason: null });
   }
 
+  /** Removes an unsuitable profile picture: the user gets a generated avatar again. */
+  @Post('users/:id/reset-avatar')
+  async resetAvatar(@Param('id', ParseUUIDPipe) id: string) {
+    const u = await this.usersSvc.byId(id);
+    if (!u) throw new NotFoundException({ message: 'کاربر پیدا نشد' });
+    await this.db.delete(avatarImages).where(eq(avatarImages.userId, id));
+    const updated = await this.usersSvc.update(id, { avatar: `adventurer:${Math.random().toString(36).slice(2, 9)}` });
+    this.rt.toUser(id, 'me:changed', {});
+    return updated;
+  }
+
+  /** Grant or take away the content-editor role (may only add questions and words). */
+  @Post('users/:id/editor')
+  async setEditor(@Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    const { editor } = parse(z.object({ editor: z.boolean() }), body);
+    const u = await this.usersSvc.byId(id);
+    if (!u) throw new NotFoundException({ message: 'کاربر پیدا نشد' });
+    if (isAdmin(u)) throw new BadRequestException({ message: 'ادمین اصلی همه دسترسی‌ها را دارد' });
+    const updated = await this.usersSvc.update(id, { isEditor: editor });
+    this.rt.toUser(id, 'me:changed', {});
+    return { ...updated, isAdmin: false };
+  }
+
   // ── rooms ──
 
   @Get('rooms')
@@ -190,25 +191,6 @@ export class AdminController {
 
   // ── questions ──
 
-  @Get('questions')
-  async listQuestions(@Query('q') q = '', @Query('level') level = '', @Query('type') type = '', @Query('page') page = '1') {
-    const p = Math.max(1, Number(page) || 1);
-    const conds: SQL[] = [];
-    if (q.trim()) conds.push(ilike(questions.prompt, `%${q.trim()}%`));
-    if ((LEVELS as readonly string[]).includes(level)) conds.push(eq(questions.level, level as (typeof LEVELS)[number]));
-    if ((QUESTION_TYPES as readonly string[]).includes(type)) conds.push(eq(questions.type, type as (typeof QUESTION_TYPES)[number]));
-    const where = conds.length ? and(...conds) : undefined;
-    const items = await this.db.select().from(questions).where(where).orderBy(desc(questions.id)).limit(PAGE).offset((p - 1) * PAGE);
-    const [{ c }] = await this.db.select({ c: count() }).from(questions).where(where);
-    return { items, total: c, page: p, pageSize: PAGE };
-  }
-
-  @Post('questions')
-  async createQuestion(@Body() body: unknown) {
-    const [row] = await this.db.insert(questions).values(parse(questionSchema, body)).returning();
-    return row;
-  }
-
   @Patch('questions/:id')
   async updateQuestion(@Param('id', ParseIntPipe) id: number, @Body() body: unknown) {
     const [row] = await this.db.update(questions).set(parse(questionSchema, body)).where(eq(questions.id, id)).returning();
@@ -222,56 +204,7 @@ export class AdminController {
     return { ok: true };
   }
 
-  /** CSV columns: type,level,prompt,option1,option2,option3,option4,correct(1-4),explanation */
-  @Post('questions/import')
-  async importQuestions(@Body() body: unknown) {
-    const { csv } = parse(z.object({ csv: z.string().min(1).max(2_000_000) }), body);
-    const rows = parseCsv(csv);
-    const errors: { line: number; message: string }[] = [];
-    const ok: (typeof questions.$inferInsert)[] = [];
-    rows.forEach((r, i) => {
-      if (i === 0 && /type|نوع/i.test(r[0])) return; // header
-      const options = r.slice(3, 7).filter(Boolean);
-      const res = questionSchema.safeParse({
-        type: r[0]?.toUpperCase(),
-        level: r[1]?.toUpperCase(),
-        prompt: r[2],
-        options,
-        correctIndex: Number(r[7]) - 1,
-        explanation: r[8] || null,
-      });
-      if (res.success) ok.push(res.data);
-      else errors.push({ line: i + 1, message: res.error.issues.map((x) => `${x.path.join('.')}: ${x.message}`).join('، ') });
-    });
-    if (ok.length) await this.db.insert(questions).values(ok);
-    return { imported: ok.length, errors };
-  }
-
   // ── words ──
-
-  @Get('words')
-  async listWords(@Query('q') q = '', @Query('level') level = '', @Query('page') page = '1') {
-    const p = Math.max(1, Number(page) || 1);
-    const conds: SQL[] = [];
-    if (q.trim()) conds.push(or(ilike(words.german, `%${q.trim()}%`), ilike(words.persian, `%${q.trim()}%`))!);
-    if ((LEVELS as readonly string[]).includes(level)) conds.push(eq(words.level, level as (typeof LEVELS)[number]));
-    const where = conds.length ? and(...conds) : undefined;
-    const items = await this.db.select().from(words).where(where).orderBy(desc(words.id)).limit(PAGE).offset((p - 1) * PAGE);
-    const [{ c }] = await this.db.select({ c: count() }).from(words).where(where);
-    return { items, total: c, page: p, pageSize: PAGE };
-  }
-
-  @Post('words')
-  async createWord(@Body() body: unknown) {
-    const d = parse(wordSchema, body);
-    const [row] = await this.db
-      .insert(words)
-      .values(d)
-      .onConflictDoNothing()
-      .returning();
-    if (!row) throw new BadRequestException({ message: 'این لغت در این سطح قبلاً ثبت شده است' });
-    return row;
-  }
 
   @Patch('words/:id')
   async updateWord(@Param('id', ParseIntPipe) id: number, @Body() body: unknown) {
@@ -285,23 +218,4 @@ export class AdminController {
     await this.db.delete(words).where(eq(words.id, id));
     return { ok: true };
   }
-
-  /** CSV columns: level,german,article(der/die/das or empty),plural,persian,example */
-  @Post('words/import')
-  async importWords(@Body() body: unknown) {
-    const { csv } = parse(z.object({ csv: z.string().min(1).max(2_000_000) }), body);
-    const rows = parseCsv(csv);
-    const errors: { line: number; message: string }[] = [];
-    const ok: (typeof words.$inferInsert)[] = [];
-    rows.forEach((r, i) => {
-      if (i === 0 && /level|سطح/i.test(r[0])) return;
-      const res = wordSchema.safeParse({ level: r[0]?.toUpperCase(), german: r[1], article: r[2]?.toLowerCase() || null, plural: r[3] || null, persian: r[4], example: r[5] || null });
-      if (res.success) ok.push(res.data);
-      else errors.push({ line: i + 1, message: res.error.issues.map((x) => `${x.path.join('.')}: ${x.message}`).join('، ') });
-    });
-    let imported = 0;
-    if (ok.length) imported = (await this.db.insert(words).values(ok).onConflictDoNothing().returning({ id: words.id })).length;
-    return { imported, skipped: ok.length - imported, errors };
-  }
 }
-

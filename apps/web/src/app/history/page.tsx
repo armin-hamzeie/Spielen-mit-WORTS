@@ -44,7 +44,7 @@ export default function History() {
                   </div>
                   <div className="text-left">
                     <p className={clsx('text-lg font-extrabold', pct >= 80 ? 'text-emerald-600' : pct >= 50 ? 'text-accent-600' : 'text-bad')}>{fa(pct)}٪</p>
-                    <p className="text-xs text-slate-400">+{fa(h.xpGained)} XP</p>
+                    <p className="text-xs text-slate-400"><bdi dir="ltr">+{fa(h.xpGained)} XP</bdi></p>
                   </div>
                 </Link>
               </motion.div>

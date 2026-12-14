@@ -5,11 +5,11 @@ import { Suspense, useCallback, useEffect, useState } from 'react';
 import { AdminShell, fieldBase, inputCls, Pager } from '@/components/admin/AdminShell';
 import { Avatar } from '@/components/Avatar';
 import { useToast } from '@/components/providers';
-import { Sheet, Spinner } from '@/components/ui';
+import { Sheet, Spinner, Toggle } from '@/components/ui';
 import { api, errMsg } from '@/lib/api';
 import { ago, fa, faDate, faNum } from '@/lib/fa';
 
-interface U { id: string; phone: string; displayName: string | null; avatar: string; status: 'ACTIVE' | 'SUSPENDED' | 'BANNED'; suspendedUntil: string | null; statusReason: string | null; xp: number; gamesPlayed: number; createdAt: string; lastSeenAt: string; isAdmin: boolean; online: boolean }
+interface U { id: string; phone: string; displayName: string | null; avatar: string; status: 'ACTIVE' | 'SUSPENDED' | 'BANNED'; suspendedUntil: string | null; statusReason: string | null; xp: number; gamesPlayed: number; createdAt: string; lastSeenAt: string; isAdmin: boolean; isEditor: boolean; online: boolean }
 interface Detail { user: U; games: { roomId: string; name: string; level: string; kind: string; endedAt: string; rank: number; correct: number; total: number; kicked: boolean }[]; currentRoomId: string | null }
 
 const STATUS: Record<U['status'], [string, string]> = {
@@ -78,6 +78,7 @@ function UsersInner() {
                         </div>
                         <span className="font-bold">{u.displayName ?? '—'}</span>
                         {u.isAdmin && <span className="chip bg-brand-100 text-brand-700">ادمین</span>}
+                        {!u.isAdmin && u.isEditor && <span className="chip bg-accent-400/20 text-accent-600">ادمین محتوا</span>}
                       </div>
                     </td>
                     <td className="de p-3" dir="ltr">{u.phone}</td>
@@ -130,6 +131,36 @@ function UserSheet({ id, onClose, onChanged }: { id: string | null; onClose: () 
     }
   }
 
+  async function resetAvatar() {
+    if (!id || !confirm('عکس پروفایل این کاربر حذف شود؟')) return;
+    setBusy(true);
+    try {
+      await api(`/admin/users/${id}/reset-avatar`, { body: {} });
+      toast('عکس حذف شد و آواتار پیش‌فرض گذاشته شد', 'success');
+      load();
+      onChanged();
+    } catch (e) {
+      toast(errMsg(e), 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function setEditor(editor: boolean) {
+    if (!id) return;
+    setBusy(true);
+    try {
+      await api(`/admin/users/${id}/editor`, { body: { editor } });
+      toast(editor ? 'حالا می‌تواند سوال و لغت اضافه کند' : 'دسترسی افزودن محتوا گرفته شد', 'success');
+      load();
+      onChanged();
+    } catch (e) {
+      toast(errMsg(e), 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const u = d?.user;
   return (
     <Sheet open={!!id} onClose={onClose} title="جزئیات کاربر">
@@ -145,6 +176,9 @@ function UserSheet({ id, onClose, onChanged }: { id: string | null; onClose: () 
             </div>
             <span className={clsx('chip', STATUS[u.status][1])}>{STATUS[u.status][0]}</span>
           </div>
+          {u.avatar.startsWith('photo:') && (
+            <button className="btn w-full bg-rose-50 py-2 text-sm text-bad" disabled={busy} onClick={resetAvatar}>حذف عکس پروفایل (نامناسب)</button>
+          )}
           <div className="grid grid-cols-3 gap-2 text-center text-sm">
             <div className="rounded-xl bg-slate-50 p-2"><p className="font-extrabold">{faNum(u.xp)}</p><p className="text-xs text-slate-500">XP</p></div>
             <div className="rounded-xl bg-slate-50 p-2"><p className="font-extrabold">{fa(u.gamesPlayed)}</p><p className="text-xs text-slate-500">بازی</p></div>
@@ -154,6 +188,16 @@ function UserSheet({ id, onClose, onChanged }: { id: string | null; onClose: () 
           {u.status === 'BANNED' && <p className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">این حساب مسدود است{u.statusReason && ` — ${u.statusReason}`}</p>}
           {d.currentRoomId && (
             <button className="btn w-full bg-accent-400/15 text-accent-600" onClick={() => router.push(`/room/${d.currentRoomId}`)}>الان در یک اتاق است؛ نظارت</button>
+          )}
+
+          {!u.isAdmin && (
+            <div data-editor-role className="flex items-center gap-3 rounded-2xl border-2 border-slate-100 p-3">
+              <div className="flex-1">
+                <p className="font-bold">ادمین محتوا</p>
+                <p className="text-xs text-slate-500">فقط می‌تواند سوال و لغت اضافه کند؛ ویرایش، حذف و بقیه‌ی پنل در دست شماست.</p>
+              </div>
+              <Toggle checked={u.isEditor} onChange={(v) => setEditor(v)} disabled={busy} label="ادمین محتوا" />
+            </div>
           )}
 
           {!u.isAdmin && (

@@ -1,8 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { randomInt } from 'node:crypto';
 import { DB, Db } from '../db/db';
-import { User, users } from '../db/schema';
+import { avatarImages, User, users } from '../db/schema';
 import { config } from '../config';
 
 export interface PublicUser {
@@ -19,6 +19,11 @@ export function isAdmin(u: Pick<User, 'phone'>) {
   return !!config.adminPhone && u.phone === config.adminPhone;
 }
 
+/** Main admin or a content editor the main admin promoted. */
+export function canEditContent(u: Pick<User, 'phone' | 'isEditor'>) {
+  return isAdmin(u) || u.isEditor;
+}
+
 /** Returns a reason string when the user may not use the app right now. */
 export function blockedReason(u: User): string | null {
   if (u.status === 'BANNED') return 'BANNED';
@@ -29,6 +34,13 @@ export function blockedReason(u: User): string | null {
 @Injectable()
 export class UsersService {
   constructor(@Inject(DB) private readonly db: Db) {}
+
+  /** True when the uploaded picture (32-hex id) belongs to this user. */
+  async ownsPhoto(userId: string, hex: string) {
+    const id = hex.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5');
+    const [row] = await this.db.select({ id: avatarImages.id }).from(avatarImages).where(and(eq(avatarImages.id, id), eq(avatarImages.userId, userId)));
+    return !!row;
+  }
 
   async byId(id: string) {
     const [u] = await this.db.select().from(users).where(eq(users.id, id));

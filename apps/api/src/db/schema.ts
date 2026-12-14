@@ -1,5 +1,6 @@
 import {
   bigint,
+  customType,
   bigserial,
   boolean,
   index,
@@ -49,6 +50,8 @@ export const users = pgTable(
     lastDailyDate: text('last_daily_date'),
     /** 6-digit code others type to add this user as a friend */
     friendCode: text('friend_code'),
+    /** Content editor: may add questions and words in the admin panel (granted by the main admin). */
+    isEditor: boolean('is_editor').notNull().default(false),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     lastSeenAt: timestamp('last_seen_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -68,6 +71,8 @@ export const questions = pgTable(
     explanation: text('explanation'),
     tags: jsonb('tags').$type<string[]>().notNull().default([]),
     active: boolean('active').notNull().default(true),
+    /** Who added it (null for built-in content) */
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index('questions_level_type_idx').on(t.level, t.type)],
@@ -86,6 +91,8 @@ export const words = pgTable(
     persian: text('persian').notNull(),
     example: text('example'),
     active: boolean('active').notNull().default(true),
+    /** Who added it (null for built-in content) */
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index('words_level_idx').on(t.level), uniqueIndex('words_german_level_idx').on(t.german, t.level)],
@@ -289,3 +296,20 @@ export const pushSubscriptions = pgTable(
 
 export type Conversation = typeof conversations.$inferSelect;
 export type Message = typeof messages.$inferSelect;
+
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => 'bytea' });
+
+/** Profile pictures users upload from their phone (already resized to a small square on the phone). */
+export const avatarImages = pgTable(
+  'avatar_images',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    mime: text('mime').notNull(),
+    data: bytea('data').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index('avatar_images_user_idx').on(t.userId)],
+);

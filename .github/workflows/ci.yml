@@ -120,6 +120,9 @@ jobs:
       - name: UI e2e (real browser, two players)
         working-directory: apps/web
         run: node e2e/ui.mjs /tmp/api.log
+      - name: Page weight budget (each page ≤ 200 KB)
+        working-directory: apps/web
+        run: node e2e/weight.mjs /tmp/api.log
       - name: Upload screenshots
         if: always()
         uses: actions/upload-artifact@v4

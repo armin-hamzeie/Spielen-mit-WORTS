@@ -1,13 +1,22 @@
 @import 'tailwindcss';
-@import '@fontsource-variable/vazirmatn';
-@import '@fontsource/poppins/400.css';
-@import '@fontsource/poppins/500.css';
-@import '@fontsource/poppins/600.css';
-@import '@fontsource/poppins/700.css';
+
+/*
+ * Vazirmatn (SIL OFL, see public/fonts/Vazirmatn-OFL.txt), cut down to what the app shows:
+ * Persian letters and digits, basic Latin + German umlauts, weights 400–800. 34 KB for every weight.
+ * Rebuild: pyftsubset on Vazirmatn[wght] instanced to wght=400:800 (see public/fonts/README.md).
+ */
+@font-face {
+  font-family: 'Vazirmatn';
+  src: url('/fonts/vazirmatn-frage.woff2') format('woff2');
+  font-weight: 400 800;
+  font-style: normal;
+  font-display: swap;
+}
 
 @theme {
-  --font-sans: 'Vazirmatn Variable', 'Poppins', system-ui, sans-serif;
-  --font-de: 'Poppins', 'Vazirmatn Variable', system-ui, sans-serif;
+  /* Vazirmatn for everything (its Latin letters suit German words too): one font, one small download */
+  --font-sans: 'Vazirmatn', system-ui, sans-serif;
+  --font-de: 'Vazirmatn', system-ui, sans-serif;
 
   --color-brand-50: #eef0ff;
   --color-brand-100: #e0e2ff;

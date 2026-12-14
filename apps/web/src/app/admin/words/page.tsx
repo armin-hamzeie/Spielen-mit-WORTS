@@ -1,7 +1,7 @@
 'use client';
 import clsx from 'clsx';
 import { useCallback, useEffect, useState } from 'react';
-import { AdminShell, fieldBase, inputCls, Pager } from '@/components/admin/AdminShell';
+import { AdminShell, fieldBase, inputCls, Pager, useCanManage } from '@/components/admin/AdminShell';
 import { CsvImportSheet } from '@/components/admin/CsvImportSheet';
 import { IEdit, IPlus, ITrash } from '@/components/Icons';
 import { useToast } from '@/components/providers';
@@ -11,7 +11,7 @@ import { fa } from '@/lib/fa';
 import { LEVELS, type Level } from '@/lib/types';
 
 type Article = 'der' | 'die' | 'das';
-interface W { id: number; level: Level; german: string; article: Article | null; plural: string | null; persian: string; example: string | null; active: boolean }
+interface W { id: number; level: Level; german: string; article: Article | null; plural: string | null; persian: string; example: string | null; active: boolean; createdByName?: string | null }
 type Draft = Omit<W, 'id'> & { id?: number };
 const empty = (): Draft => ({ level: 'A1', german: '', article: null, plural: '', persian: '', example: '', active: true });
 const ART_CLS: Record<Article, string> = { der: 'text-sky-600', die: 'text-rose-600', das: 'text-emerald-600' };
@@ -22,6 +22,7 @@ export default function WordsAdmin() {
   const [edit, setEdit] = useState<Draft | null>(null);
   const [importOpen, setImportOpen] = useState(false);
   const toast = useToast();
+  const canManage = useCanManage();
 
   const load = useCallback(() => {
     const qs = new URLSearchParams({ q: filters.q, level: filters.level, page: String(filters.page) });
@@ -67,9 +68,10 @@ export default function WordsAdmin() {
                 {w.plural && <span className="text-xs font-medium text-slate-400"> · {w.plural}</span>}
               </p>
               <p className="truncate text-sm text-slate-600">{w.persian}</p>
+              {w.createdByName && <p className="truncate text-xs text-slate-400">افزوده‌ی <bdi>{w.createdByName}</bdi></p>}
             </div>
-            <button aria-label="ویرایش" className="grid size-8 place-items-center rounded-lg bg-brand-50 text-brand-600" onClick={() => setEdit({ ...w, plural: w.plural ?? '', example: w.example ?? '' })}><IEdit size={16} /></button>
-            <button aria-label="حذف" className="grid size-8 place-items-center rounded-lg bg-rose-50 text-bad" onClick={() => remove(w.id)}><ITrash size={16} /></button>
+            {canManage && <button aria-label="ویرایش" className="grid size-8 place-items-center rounded-lg bg-brand-50 text-brand-600" onClick={() => setEdit({ ...w, plural: w.plural ?? '', example: w.example ?? '' })}><IEdit size={16} /></button>}
+            {canManage && <button aria-label="حذف" className="grid size-8 place-items-center rounded-lg bg-rose-50 text-bad" onClick={() => remove(w.id)}><ITrash size={16} /></button>}
           </div>
         ))}
       </div>
