@@ -1,7 +1,7 @@
 'use client';
 import { motion } from 'motion/react';
 import { useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Avatar } from '@/components/Avatar';
 import { AvatarPicker } from '@/components/AvatarPicker';
 import { useAuth, useToast } from '@/components/providers';
@@ -18,12 +18,15 @@ export default function Onboarding() {
   const toast = useToast();
   const router = useRouter();
 
-  useEffect(() => {
-    if (!me) return;
-    setName(me.displayName ?? '');
-    setAvatar(me.avatar || 'adventurer:start');
-    setLevel(me.preferredLevel ?? 'A1');
-  }, [me]);
+  const [prevMe, setPrevMe] = useState<typeof me>(null);
+  if (me !== prevMe) {
+    setPrevMe(me);
+    if (me) {
+      setName(me.displayName ?? '');
+      setAvatar(me.avatar || 'adventurer:start');
+      setLevel(me.preferredLevel ?? 'A1');
+    }
+  }
 
   async function save() {
     setBusy(true);

@@ -26,6 +26,7 @@ export const config = {
     .map((s) => s.trim())
     .filter(Boolean),
   cookieSecure: env('COOKIE_SECURE', 'false') === 'true',
+  trustProxy: env('TRUST_PROXY', 'loopback, linklocal, uniquelocal'),
   kavenegarKey: env('KAVENEGAR_API_KEY'),
   kavenegarTemplate: env('KAVENEGAR_TEMPLATE'),
   anthropicKey: env('ANTHROPIC_API_KEY'),

@@ -34,7 +34,7 @@ export function useRoom(roomId: string) {
   const [reveal, setReveal] = useState<Reveal | null>(null);
   const [code, setCode] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [rematch, setRematch] = useState<{ roomId: string; by: { displayName: string }; code: string | null } | null>(null);
+  const [rematch, setRematch] = useState<{ roomId: string; by: { id: string; displayName: string }; code: string | null } | null>(null);
   const pendingQuestion = useRef<{ q: PublicQuestion; at: number } | null>(null);
 
   const applySync = useCallback((r: SyncResult) => {
@@ -113,7 +113,7 @@ export function useRoom(roomId: string) {
       toast(d.reason === 'ADMIN' ? 'این اتاق توسط مدیر بسته شد' : 'اتاق بسته شد');
       router.replace('/');
     };
-    const onRematch = (d: { roomId: string; by: { displayName: string }; code: string | null }) => setRematch(d);
+    const onRematch = (d: { roomId: string; by: { id: string; displayName: string }; code: string | null }) => setRematch(d);
 
     s.on('room:state', onState);
     s.on('room:code', onCode);
@@ -128,6 +128,7 @@ export function useRoom(roomId: string) {
     s.on('room:rematch', onRematch);
     // (re)join on every connect so a dropped connection resumes exactly where it was
     s.on('connect', join);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- joining syncs with the socket server
     if (s.connected) join();
     return () => {
       s.off('room:state', onState);

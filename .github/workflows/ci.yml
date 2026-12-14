@@ -59,3 +59,70 @@ jobs:
       - name: API log
         if: always()
         run: tail -n 100 /tmp/api.log
+
+  web:
+    name: Web · lint, type check, build, UI e2e
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: worts
+          POSTGRES_PASSWORD: worts
+          POSTGRES_DB: worts
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U worts" --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      DATABASE_URL: postgres://worts:worts@localhost:5432/worts
+      REDIS_URL: redis://localhost:6379/0
+      ADMIN_PHONE: '09120000000'
+      WEB_ORIGIN: http://localhost:3100
+      PORT: '4100'
+      API_INTERNAL_URL: http://localhost:4100
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Lint
+        run: pnpm --filter web lint
+      - name: Type check
+        run: pnpm --filter web typecheck
+      - name: Build web
+        run: pnpm --filter web build
+      - name: Build and start API
+        run: |
+          pnpm --filter api build
+          cd apps/api && node dist/main.js > /tmp/api.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf localhost:4100/api/health && break; sleep 1; done
+      - name: Start web (production build)
+        working-directory: apps/web
+        run: |
+          cp -r .next/static .next/standalone/apps/web/.next/static
+          cp -r public .next/standalone/apps/web/public
+          PORT=3100 node .next/standalone/apps/web/server.js > /tmp/web.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf -o /dev/null localhost:3100/login && break; sleep 1; done
+      - name: Install Chromium
+        working-directory: apps/web
+        run: pnpm exec playwright install --with-deps chromium
+      - name: UI e2e (real browser, two players)
+        working-directory: apps/web
+        run: node e2e/ui.mjs /tmp/api.log
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-screenshots
+          path: apps/web/e2e/screenshots
+      - name: Logs
+        if: always()
+        run: tail -n 60 /tmp/api.log /tmp/web.log

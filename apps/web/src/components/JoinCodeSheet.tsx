@@ -15,12 +15,18 @@ export function JoinCodeSheet({ open, onClose, roomId, roomName }: { open: boole
   const ref = useRef<HTMLInputElement>(null);
   const router = useRouter();
 
-  useEffect(() => {
+  const [prevOpen, setPrevOpen] = useState(open);
+  if (open !== prevOpen) {
+    setPrevOpen(open);
     if (open) {
       setCode('');
       setError('');
-      setTimeout(() => ref.current?.focus(), 350);
     }
+  }
+  useEffect(() => {
+    if (!open) return;
+    const t = setTimeout(() => ref.current?.focus(), 350);
+    return () => clearTimeout(t);
   }, [open]);
 
   async function submit(c: string) {

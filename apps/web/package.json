@@ -5,7 +5,10 @@
   "scripts": {
     "dev": "next dev -p 3100",
     "build": "next build",
-    "start": "next start -p 3100"
+    "start": "next start -p 3100",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "e2e": "node e2e/ui.mjs"
   },
   "dependencies": {
     "@dicebear/collection": "^9",
@@ -26,6 +29,9 @@
     "@types/node": "22",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
+    "eslint": "^9",
+    "eslint-config-next": "^16.5.1",
+    "playwright": "1.63.0",
     "postcss": "^8.5.35",
     "tailwindcss": "^4",
     "typescript": "~5.9"

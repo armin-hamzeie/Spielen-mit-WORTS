@@ -2,7 +2,7 @@
 import clsx from 'clsx';
 import { motion } from 'motion/react';
 import { useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { api, errMsg } from '@/lib/api';
 import { fa } from '@/lib/fa';
 import { LEVELS, MODE_INFO, TYPE_LABEL, type GameMode, type Level, type QuestionType } from '@/lib/types';
@@ -27,12 +27,14 @@ export function CreateRoomSheet({ open, onClose }: { open: boolean; onClose: () 
   const router = useRouter();
   const toast = useToast();
 
-  useEffect(() => {
+  const [prevOpen, setPrevOpen] = useState(false);
+  if (open !== prevOpen) {
+    setPrevOpen(open);
     if (open && me) {
       setLevel(me.preferredLevel ?? 'A1');
       if (!name) setName(`اتاق ${me.displayName ?? ''}`.trim());
     }
-  }, [open, me]); // eslint-disable-line react-hooks/exhaustive-deps
+  }
 
   const toggleType = (t: QuestionType) => setTypes((s) => (s.includes(t) ? (s.length > 1 ? s.filter((x) => x !== t) : s) : [...s, t]));
 

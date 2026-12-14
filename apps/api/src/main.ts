@@ -27,7 +27,8 @@ class RedisIoAdapter extends IoAdapter {
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { logger: ['log', 'warn', 'error'] });
-  app.set('trust proxy', 1);
+  // nginx → web (Next) → api all live on private addresses: skip them to find the real client IP for rate limits
+  app.set('trust proxy', config.trustProxy);
   app.disable('x-powered-by');
   app.use(cookieParser());
   app.setGlobalPrefix('api');

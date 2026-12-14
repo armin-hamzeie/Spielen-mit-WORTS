@@ -2,6 +2,7 @@
 import { AnimatePresence, motion } from 'motion/react';
 import { useRouter } from 'next/navigation';
 import { FormEvent, useEffect, useRef, useState } from 'react';
+import { AndroidNotice } from '@/components/AndroidNotice';
 import { Logo } from '@/components/Logo';
 import { useAuth, useToast } from '@/components/providers';
 import { Spinner } from '@/components/ui';
@@ -90,6 +91,7 @@ export default function LoginPage() {
         <motion.p initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 0.3 }} className="mt-4 text-center text-white/80">
           آلمانی را با رقابت زنده یاد بگیر
         </motion.p>
+        <AndroidNotice />
 
         <div className="mt-auto">
           <AnimatePresence mode="wait">
