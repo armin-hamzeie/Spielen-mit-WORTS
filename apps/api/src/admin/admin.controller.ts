@@ -1,5 +1,5 @@
-import { BadRequestException, Body, Controller, Delete, Get, Inject, NotFoundException, Param, ParseIntPipe, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
-import { and, count, desc, eq, gte, ilike, or, sql, SQL } from 'drizzle-orm';
+import { BadRequestException, Body, ConflictException, Controller, Delete, Get, Inject, NotFoundException, Param, ParseIntPipe, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { and, count, desc, eq, gte, ilike, ne, or, sql, SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import { AdminGuard } from '../auth/auth.guard';
 import { SessionsService } from '../auth/sessions.service';
@@ -208,7 +208,14 @@ export class AdminController {
 
   @Patch('words/:id')
   async updateWord(@Param('id', ParseIntPipe) id: number, @Body() body: unknown) {
-    const [row] = await this.db.update(words).set(parse(wordSchema, body)).where(eq(words.id, id)).returning();
+    const d = parse(wordSchema, body);
+    const [clash] = await this.db
+      .select({ id: words.id })
+      .from(words)
+      .where(and(eq(words.german, d.german), eq(words.level, d.level), ne(words.id, id)))
+      .limit(1);
+    if (clash) throw new ConflictException({ message: `«${d.german}» در سطح ${d.level} قبلاً ثبت شده است`, code: 'DUPLICATE', otherId: clash.id });
+    const [row] = await this.db.update(words).set(d).where(eq(words.id, id)).returning();
     if (!row) throw new NotFoundException({ message: 'لغت پیدا نشد' });
     return row;
   }

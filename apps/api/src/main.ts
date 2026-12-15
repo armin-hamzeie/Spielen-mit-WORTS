@@ -8,6 +8,7 @@ import { createAdapter } from '@socket.io/redis-adapter';
 import cookieParser from 'cookie-parser';
 import type { ServerOptions } from 'socket.io';
 import { AppModule } from './app.module';
+import { ErrorsFilter } from './common/errors.filter';
 import { createRedis } from './common/redis';
 
 /** Socket.IO with the Redis adapter, so more API instances can be added later. */
@@ -34,6 +35,7 @@ async function bootstrap() {
   // CSV imports and profile pictures are bigger than the 100 KB default
   app.useBodyParser('json', { limit: '3mb' });
   app.setGlobalPrefix('api');
+  app.useGlobalFilters(new ErrorsFilter());
   app.enableCors({ origin: config.webOrigin, credentials: true });
   const io = new RedisIoAdapter(app);
   await io.connect();
