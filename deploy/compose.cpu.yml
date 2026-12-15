@@ -1,0 +1,7 @@
+# CPU caps (2 cores in total). Added by deploy/server-update.sh only when the Docker
+# daemon can enforce them (rootless Docker needs the cpu cgroup delegated to the user).
+services:
+  web: { cpus: 0.6 }
+  api: { cpus: 0.8 }
+  db: { cpus: 0.4 }
+  redis: { cpus: 0.2 }

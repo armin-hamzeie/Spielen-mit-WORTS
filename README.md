@@ -53,16 +53,18 @@ cd apps/web && node e2e/ui.mjs /path/to/api.log   # e2e رابط کاربری ب
 ## استقرار روی سرور
 
 ```bash
-git clone <repo> worts && cd worts
-cp .env.example .env      # رمز دیتابیس، ADMIN_PHONE، کلید و قالب کاوه‌نگار، WEB_ORIGIN
-docker compose up -d --build
+git clone https://github.com/armin-hamzeie/Spielen-mit-WORTS.git /srv/newsite && cd /srv/newsite
+ADMIN_PHONE=09xxxxxxxxx WEB_ORIGIN=https://frage.ir bash deploy/server-init.sh   # یک بار: .env با رمز تصادفی و دسترسی 600
+nano .env                                   # کلید کاوه‌نگار را اضافه کنید
+bash deploy/server-update.sh --no-pull      # build و اجرا
 ```
 
 - همه چیز با نام `worts` است (کانتینرهای `worts-web`، `worts-api`، `worts-db`، `worts-redis`، شبکه `worts-net`) تا با پروژه‌های دیگر سرور تداخل نداشته باشد.
-- فقط وب روی `127.0.0.1:${WORTS_WEB_PORT}` (پیش‌فرض 3100) باز است؛ دیتابیس و Redis هیچ پورتی بیرون نمی‌دهند.
-- nginx را مطابق `deploy/nginx.conf.example` جلوی آن بگذارید (WebSocket لازم است).
+- وب فقط روی `127.0.0.1:8100` و API فقط روی `127.0.0.1:8101` باز است؛ دیتابیس و Redis هیچ پورتی بیرون نمی‌دهند.
+- هر کانتینر سقف رم دارد (جمعاً حدود ۱٫۷ گیگ) و اگر Docker اجازه دهد سقف CPU هم (جمعاً ۲ هسته، `deploy/compose.cpu.yml`). لاگ‌ها حداکثر ۳ فایل ۱۰ مگابایتی هستند و همه سرویس‌ها `restart: unless-stopped` دارند.
+- nginx را مطابق `deploy/nginx.conf.example` جلوی آن بگذارید: `/api/` و `/socket.io/` (WebSocket) به 8101، بقیه به 8100.
 - مهاجرت دیتابیس و داده اولیه هنگام بالا آمدن API خودکار انجام می‌شود.
-- به‌روزرسانی: `git pull && docker compose up -d --build`.
+- به‌روزرسانی با یک دستور: `bash /srv/newsite/deploy/server-update.sh` (git pull، build یکی‌یکی برای مصرف کم رم، اجرا و بررسی سلامت).
 - اعلان‌ها (دعوت به بازی و پیام دوستان) با Web Push کار می‌کنند و فقط روی **HTTPS** فعال می‌شوند. کلیدهای VAPID اگر در `.env` خالی باشند یک بار ساخته و در دیتابیس نگه داشته می‌شوند؛ سرور باید به اینترنت (سرویس پوش گوگل) دسترسی خروجی داشته باشد.
 
 فایل `.env` هرگز نباید commit شود.

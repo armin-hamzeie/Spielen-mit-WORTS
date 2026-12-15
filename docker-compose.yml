@@ -1,7 +1,13 @@
 # Spielen mit WORTS — production stack.
 # Everything is namespaced "worts" so it can live next to other projects on the same server.
-# Only the web port is published, and only on 127.0.0.1: put nginx (or another reverse proxy) in front.
+# Only web (8100) and API (8101) are published, and only on 127.0.0.1: put nginx in front.
+# Postgres and Redis stay inside the private network. Every container has a memory cap,
+# capped logs and restart: unless-stopped. CPU caps live in deploy/compose.cpu.yml.
 name: worts
+
+x-logging: &logging
+  driver: json-file
+  options: { max-size: 10m, max-file: '3' }
 
 services:
   web:
@@ -12,9 +18,10 @@ services:
     depends_on:
       api: { condition: service_healthy }
     ports:
-      - '127.0.0.1:${WORTS_WEB_PORT:-3100}:3100'
+      - '127.0.0.1:${WORTS_WEB_PORT:-8100}:3100'
     networks: [worts]
     mem_limit: 384m
+    logging: *logging
 
   api:
     build: { context: ., target: api }
@@ -30,8 +37,11 @@ services:
     depends_on:
       db: { condition: service_healthy }
       redis: { condition: service_healthy }
+    ports:
+      - '127.0.0.1:${WORTS_API_PORT:-8101}:4100'
     networks: [worts]
     mem_limit: 512m
+    logging: *logging
 
   db:
     image: postgres:16-alpine
@@ -49,6 +59,7 @@ services:
       retries: 20
     networks: [worts]
     mem_limit: 512m
+    logging: *logging
 
   redis:
     image: redis:7-alpine
@@ -63,6 +74,7 @@ services:
       retries: 20
     networks: [worts]
     mem_limit: 256m
+    logging: *logging
 
 networks:
   worts:
