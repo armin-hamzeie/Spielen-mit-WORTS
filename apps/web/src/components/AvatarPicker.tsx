@@ -10,14 +10,15 @@ import { useToast } from './providers';
 import { Spinner } from './ui';
 
 const rand = () => Math.random().toString(36).slice(2, 9);
-const batch = () => AVATAR_STYLES.flatMap((s) => [`${s}:${rand()}`, `${s}:${rand()}`]);
+// one of each style, so every refresh shows the full variety
+const batch = () => AVATAR_STYLES.map((s) => `${s}:${rand()}`);
 
 export function AvatarPicker({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   const [options, setOptions] = useState<string[]>([value]);
   // random seeds only on the client, so server and client HTML match
   // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(() => setOptions((o) => [o[0], ...batch()].slice(0, 8)), []);
-  const shown = (options.includes(value) ? options : [value, ...options]).slice(0, 7);
+  const shown = (options.includes(value) ? options : [value, ...options]).slice(0, 5);
   const fileRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
   const toast = useToast();
@@ -40,7 +41,8 @@ export function AvatarPicker({ value, onChange }: { value: string; onChange: (v:
 
   return (
     <div>
-      <div className="grid grid-cols-4 gap-3">
+      {/* 5 avatars + the photo tile: each drawn avatar is ~4 KB, and onboarding must stay inside the first-visit budget */}
+      <div className="grid grid-cols-3 gap-3">
         <button
           type="button"
           data-avatar-upload

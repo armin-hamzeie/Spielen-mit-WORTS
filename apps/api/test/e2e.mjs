@@ -215,6 +215,15 @@ async function editors() {
   // take the role away again
   await admin.call('POST', `/admin/users/${edMe.id}/editor`, { editor: false });
   await assert.rejects(ed.call('POST', '/admin/questions', { type: 'GRAMMAR', level: 'A1', prompt: 'y', options: ['a', 'b'], correctIndex: 0 }), /403/);
+  // the admin can add and edit words repeatedly; a clash with another word gives a clear 409, never a 500
+  const base = { level: 'B1', article: null, plural: null, persian: 'تصمیم گرفتن ، تصمیم ( خود را ) گرفتن', example: 'Ich kann mich für keinen von beiden entscheiden.', active: true };
+  const w1 = await admin.call('POST', '/admin/words', { ...base, german: `sich prüfen ${Date.now()}` });
+  for (let i = 0; i < 5; i++) await admin.call('PATCH', `/admin/words/${w1.id}`, { ...base, german: w1.german, example: `${base.example} ${i}` });
+  const w2 = await admin.call('POST', '/admin/words', { ...base, german: `${w1.german} 2` });
+  await assert.rejects(admin.call('PATCH', `/admin/words/${w2.id}`, { ...base, german: w1.german }), (e) => /409/.test(e.message) && /قبلاً ثبت شده/.test(e.message));
+  await assert.rejects(admin.call('POST', '/admin/words', { ...base, german: w1.german }), (e) => /400/.test(e.message) && /قبلاً ثبت شده/.test(e.message));
+  await admin.call('DELETE', `/admin/words/${w1.id}`);
+  await admin.call('DELETE', `/admin/words/${w2.id}`);
   await admin.call('DELETE', `/admin/questions/${q.id}`);
   await admin.call('DELETE', `/admin/words/${w.id}`);
   admin.socket.close();

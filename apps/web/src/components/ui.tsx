@@ -1,6 +1,6 @@
 'use client';
 import clsx from 'clsx';
-import { AnimatePresence, motion } from 'motion/react';
+import { AnimatePresence, motion, useDragControls } from 'motion/react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { ReactNode, useEffect } from 'react';
@@ -74,12 +74,24 @@ export function BottomNav() {
   );
 }
 
-export function Sheet({ open, onClose, children, title }: { open: boolean; onClose: () => void; children: ReactNode; title?: string }) {
+/**
+ * Bottom sheet. The header (handle + title) drags the sheet down to close; the body scrolls on its own
+ * (dragging the whole panel used to swallow vertical touches, so long sheets could not be scrolled).
+ * `footer` stays pinned under the scrolling body, e.g. for the main action.
+ */
+export function Sheet({ open, onClose, children, title, footer }: { open: boolean; onClose: () => void; children: ReactNode; title?: string; footer?: ReactNode }) {
+  const drag = useDragControls();
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    // keep the page behind the sheet still
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      document.body.style.overflow = prev;
+    };
   }, [open, onClose]);
   return (
     <AnimatePresence>
@@ -89,21 +101,28 @@ export function Sheet({ open, onClose, children, title }: { open: boolean; onClo
           <motion.div
             role="dialog"
             aria-modal
-            className="absolute inset-x-0 bottom-0 mx-auto max-h-[92dvh] max-w-md overflow-y-auto rounded-t-[2rem] bg-white text-slate-800 shadow-card safe-bottom"
+            aria-label={title}
+            data-sheet
+            className="absolute inset-x-0 bottom-0 mx-auto flex max-h-[min(92dvh,calc(100dvh-1.5rem))] max-w-md flex-col overflow-hidden rounded-t-[2rem] bg-white text-slate-800 shadow-card"
             initial={{ y: '100%' }}
             animate={{ y: 0 }}
             exit={{ y: '100%' }}
             transition={{ type: 'spring', stiffness: 380, damping: 38 }}
             drag="y"
+            dragControls={drag}
+            dragListener={false}
             dragConstraints={{ top: 0, bottom: 0 }}
             dragElastic={{ top: 0, bottom: 0.6 }}
             onDragEnd={(_, i) => (i.offset.y > 120 || i.velocity.y > 600) && onClose()}
           >
-            <div className="sticky top-0 z-10 bg-white pt-3 pb-2">
+            <div className="flex-none cursor-grab touch-none pt-3 pb-2 select-none active:cursor-grabbing" onPointerDown={(e) => drag.start(e)} data-sheet-handle>
               <div className="mx-auto h-1.5 w-12 rounded-full bg-slate-200" />
-              {title && <h2 className="mt-3 text-center text-lg font-extrabold text-brand-800">{title}</h2>}
+              {title && <h2 className="mt-3 px-5 text-center text-lg font-extrabold text-brand-800">{title}</h2>}
             </div>
-            <div className="px-5 pb-5">{children}</div>
+            <div className={clsx('min-h-0 flex-1 overflow-y-auto overscroll-contain px-5', footer ? 'pb-4' : 'pb-5 safe-bottom')} data-sheet-body>
+              {children}
+            </div>
+            {footer && <div className="flex-none border-t border-slate-100 bg-white px-5 pt-3 safe-bottom" data-sheet-footer>{footer}</div>}
           </motion.div>
         </div>
       )}

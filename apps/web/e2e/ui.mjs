@@ -92,7 +92,21 @@ try {
   await host.getByRole('button', { name: 'ساخت اتاق' }).first().click();
   await host.getByText('ساخت اتاق جدید').waitFor();
   await sleep(500);
-  await host.getByRole('button', { name: /^ساخت اتاق$/ }).last().click();
+  {
+    // the sheet body must scroll on its own and the create button must stay on screen
+    const body = host.locator('[data-sheet-body]');
+    const m = await body.evaluate((e) => ({ sh: e.scrollHeight, ch: e.clientHeight }));
+    await body.hover();
+    await host.mouse.wheel(0, 2000);
+    await sleep(400);
+    const top = await body.evaluate((e) => e.scrollTop);
+    check(m.sh <= m.ch || top > 0, `create-room sheet scrolls (${top}px of ${m.sh - m.ch}px)`);
+    const btn = await host.locator('[data-create-room]').boundingBox();
+    const vh = host.viewportSize().height;
+    check(btn && btn.y + btn.height <= vh, 'create button stays visible at the bottom of the sheet');
+    await shot(host, '02-create-room-bottom');
+  }
+  await host.locator('[data-create-room]').click();
   await host.waitForURL(/\/room\//);
   const codeBtn = host.locator('button[aria-label="کپی کد"]');
   await codeBtn.waitFor();
@@ -238,7 +252,8 @@ try {
   await pick.click();
   await sleep(300);
   await shot(host, '11-create-with-invite');
-  await host.getByRole('button', { name: /^ساخت اتاق$/ }).last().click();
+  check(/دعوت/.test(await host.locator('[data-create-room]').innerText()), 'create button mentions the invite');
+  await host.locator('[data-create-room]').click();
   await host.waitForURL(/\/room\//);
   const inviteCard = guest.locator('[data-notice="invite"]');
   await inviteCard.waitFor({ timeout: 8000 });
