@@ -13,7 +13,8 @@ FROM deps AS build
 COPY apps apps
 # The web server forwards /api and /socket.io to this address (fixed at build time).
 ARG API_INTERNAL_URL=http://api:4100
-ENV API_INTERNAL_URL=$API_INTERNAL_URL NEXT_TELEMETRY_DISABLED=1
+# Heap cap keeps the build well inside a small server's memory (measured peak ~0.8 GB)
+ENV API_INTERNAL_URL=$API_INTERNAL_URL NEXT_TELEMETRY_DISABLED=1 NODE_OPTIONS=--max-old-space-size=1536
 RUN pnpm --filter api build && pnpm --filter web build
 
 # production-only dependencies of the API

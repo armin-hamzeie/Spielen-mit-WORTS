@@ -1,27 +1,41 @@
-# Example nginx site for Spielen mit WORTS. Replace the domain and certificate paths.
-# The web container listens on 127.0.0.1:${WORTS_WEB_PORT} (default 3100) and forwards /api and /socket.io to the API itself.
+# Example nginx site for Frage. Replace the domain and certificate paths.
+# Web listens on 127.0.0.1:8100, API on 127.0.0.1:8101 (both only on localhost).
+# /api/ and /socket.io/ go straight to the API; /socket.io/ is a WebSocket (real-time game and chat).
+# (Sending everything to 8100 also works, because the web app forwards /api and /socket.io itself.)
+map $http_upgrade $connection_upgrade { default upgrade; '' close; }
+
 server {
     listen 443 ssl http2;
-    server_name worts.example.com;
+    server_name frage.ir;
 
-    ssl_certificate     /etc/letsencrypt/live/worts.example.com/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/worts.example.com/privkey.pem;
+    ssl_certificate     /etc/letsencrypt/live/frage.ir/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/frage.ir/privkey.pem;
+
+    client_max_body_size 4m;   # avatar photo upload
+
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+
+    location /api/ {
+        proxy_pass http://127.0.0.1:8101;
+    }
+
+    location /socket.io/ {
+        proxy_pass http://127.0.0.1:8101;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+        proxy_read_timeout 120s;
+    }
 
     location / {
-        proxy_pass http://127.0.0.1:3100;
-        proxy_http_version 1.1;
-        proxy_set_header Host $host;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        # WebSocket (real-time game)
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection "upgrade";
-        proxy_read_timeout 120s;
+        proxy_pass http://127.0.0.1:8100;
     }
 }
 
 server {
     listen 80;
-    server_name worts.example.com;
+    server_name frage.ir;
     return 301 https://$host$request_uri;
 }
