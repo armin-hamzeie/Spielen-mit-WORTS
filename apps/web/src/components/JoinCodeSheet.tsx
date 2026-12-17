@@ -6,6 +6,7 @@ import { api, errMsg } from '@/lib/api';
 import { emitAck } from '@/lib/socket';
 import { fa } from '@/lib/fa';
 import { Sheet, Spinner } from './ui';
+import { buzz } from '@/lib/feedback';
 
 /** 4-digit room code entry. With `roomId`, joins that room from the list; otherwise looks the code up. */
 export function JoinCodeSheet({ open, onClose, roomId, roomName }: { open: boolean; onClose: () => void; roomId?: string; roomName?: string }) {
@@ -36,13 +37,13 @@ export function JoinCodeSheet({ open, onClose, roomId, roomName }: { open: boole
       let id = roomId;
       if (roomId) await emitAck('room:join', { roomId, code: c });
       else id = (await api<{ room: { id: string } }>('/rooms/by-code', { body: { code: c } })).room.id;
-      navigator.vibrate?.(15);
+      buzz(15);
       onClose();
       router.push(`/room/${id}`);
     } catch (e) {
       setError(errMsg(e));
       setCode('');
-      navigator.vibrate?.([30, 40, 30]);
+      buzz([30, 40, 30]);
     } finally {
       setBusy(false);
     }

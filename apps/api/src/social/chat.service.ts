@@ -24,6 +24,8 @@ export interface PublicMessage {
   senderId: string;
   body: string;
   deleted: boolean;
+  /** written by the admin from the chats page */
+  asAdmin: boolean;
   clientId: string | null;
   createdAt: string;
 }
@@ -35,6 +37,7 @@ export function toPublicMessage(m: Message): PublicMessage {
     senderId: m.senderId,
     body: m.deleted ? '' : m.body,
     deleted: m.deleted,
+    asAdmin: m.asAdmin,
     clientId: m.clientId,
     createdAt: m.createdAt.toISOString(),
   };
@@ -118,7 +121,7 @@ export class ChatService {
       const other = members.find((m) => m.id !== userId);
       canSend = !!other && (await this.areFriends(userId, other.id));
     }
-    if (c.kind === 'ROOM' && isAdmin) canSend = true;
+    if (isAdmin) canSend = true;
     return {
       id: c.id,
       kind: c.kind,
@@ -181,8 +184,8 @@ export class ChatService {
       from conversation_members m
       join conversations c on c.id = m.conversation_id
       left join lateral (select id, body, sender_id, deleted, created_at from messages where conversation_id = c.id order by id desc limit 1) lm on true
-      where m.user_id = ${userId} and (c.last_message_at is not null or (c.kind = 'ROOM' and c.created_at > now() - interval '1 day'))
-      order by coalesce(c.last_message_at, c.created_at) desc
+      where m.user_id = ${userId} and c.last_message_at is not null
+      order by c.last_message_at desc
       limit 100`);
     const rows = res.rows;
     const ids = rows.map((r) => r.id);
@@ -248,8 +251,10 @@ export class ChatService {
     const c = await this.conversation(conversationId);
     const members = await this.members(conversationId);
     const isMember = members.some((m) => m.id === sender.id);
-    if (!isMember && !(isAdmin && c.kind === 'ROOM')) throw new ForbiddenException({ message: 'شما عضو این گفتگو نیستید', code: 'NOT_MEMBER' });
-    if (c.kind === 'DIRECT') {
+    if (!isMember && !isAdmin) throw new ForbiddenException({ message: 'شما عضو این گفتگو نیستید', code: 'NOT_MEMBER' });
+    // the admin writing into somebody else's chat (from the admin chats page) speaks as «مدیر Frage»
+    const asAdmin = isAdmin && !isMember;
+    if (c.kind === 'DIRECT' && !asAdmin) {
       const other = members.find((m) => m.id !== sender.id);
       if (!other || !(await this.areFriends(sender.id, other.id))) {
         throw new ForbiddenException({ message: 'فقط با دوستانتان می‌توانید گفتگو کنید', code: 'NOT_FRIENDS' });
@@ -259,7 +264,7 @@ export class ChatService {
 
     const [inserted] = await this.db
       .insert(messages)
-      .values({ conversationId, senderId: sender.id, body, clientId: clientId ?? null })
+      .values({ conversationId, senderId: sender.id, body, clientId: clientId ?? null, asAdmin })
       .onConflictDoNothing()
       .returning();
     if (!inserted) {
@@ -283,18 +288,19 @@ export class ChatService {
     for (const m of members) this.rt.toUser(m.id, 'chat:message', event);
     this.rt.toAdmins('admin:chat', event);
 
-    // Private chats: a push for friends who are not in the app right now.
-    if (c.kind === 'DIRECT') {
+    // Private chats (and the admin writing in a room chat): a push for members not in the app right now.
+    if (c.kind === 'DIRECT' || asAdmin) {
       const others = members.filter((m) => m.id !== sender.id);
       const online = await this.presence.onlineSet(others.map((m) => m.id));
       const offline = [];
       for (const m of others) {
         if (online.has(m.id)) continue;
-        const fresh = await this.redis.set(`pushdm:${conversationId}:${m.id}`, '1', 'EX', 8, 'NX');
+        // a burst of messages gives one push; the admin's messages are never held back by a friend's
+        const fresh = await this.redis.set(`pushdm:${conversationId}:${m.id}:${asAdmin ? 'admin' : 'user'}`, '1', 'EX', 8, 'NX');
         if (fresh) offline.push(m.id);
       }
       this.push.send(offline, {
-        title: `پیام از ${sender.displayName || 'یک دوست'}`,
+        title: asAdmin ? (c.kind === 'ROOM' ? `پیام مدیر Frage در «${c.title ?? 'اتاق'}»` : 'پیام از مدیر Frage') : `پیام از ${sender.displayName || 'یک دوست'}`,
         body: body.length > 120 ? `${body.slice(0, 117)}…` : body,
         url: `/chats/${conversationId}`,
         tag: `chat-${conversationId}`,
@@ -345,6 +351,7 @@ export class ChatService {
       from conversations c
       left join lateral (select body, sender_id, deleted from messages where conversation_id = c.id order by id desc limit 1) lm on true
       where c.last_message_at is not null
+        and exists (select 1 from messages x where x.conversation_id = c.id and not x.deleted)
         ${opts.kind ? sql`and c.kind = ${opts.kind}` : sql``}
         ${
           q
@@ -379,6 +386,17 @@ export class ChatService {
           .map((m) => ({ id: m.id, displayName: m.displayName || 'بازیکن', avatar: m.avatar, phone: m.phone })),
       })),
     };
+  }
+
+  /** Deletes a whole chat (messages included) for everybody. */
+  async adminDeleteConversation(conversationId: string) {
+    const members = await this.members(conversationId);
+    const [c] = await this.db.delete(conversations).where(eq(conversations.id, conversationId)).returning({ id: conversations.id });
+    if (!c) throw new NotFoundException({ message: 'گفتگو پیدا نشد', code: 'NO_CHAT' });
+    const event = { conversationId };
+    for (const u of members) this.rt.toUser(u.id, 'chat:removed', event);
+    this.rt.toAdmins('admin:chat-removed', event);
+    return { ok: true };
   }
 
   async adminDelete(messageId: number) {

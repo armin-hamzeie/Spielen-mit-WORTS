@@ -1,4 +1,4 @@
-import { HttpException, Logger } from '@nestjs/common';
+import { ForbiddenException, HttpException, Logger } from '@nestjs/common';
 import { ConnectedSocket, MessageBody, OnGatewayConnection, OnGatewayDisconnect, OnGatewayInit, SubscribeMessage, WebSocketGateway } from '@nestjs/websockets';
 import type { Server, Socket } from 'socket.io';
 import { z } from 'zod';
@@ -105,6 +105,24 @@ export class GameGateway implements OnGatewayInit, OnGatewayConnection, OnGatewa
     }
   }
 
+  /**
+   * The user as stored now: the socket keeps the user loaded at connect time, so a name or
+   * avatar picked afterwards (onboarding, profile) would otherwise show up stale in rooms.
+   */
+  private async fresh(s: AuthedSocket) {
+    const u = await this.users.byId(s.data.user.id);
+    if (u) {
+      const blocked = blockedReason(u);
+      if (blocked) {
+        s.disconnect(true);
+        throw new ForbiddenException({ message: 'حساب شما مسدود است', code: blocked });
+      }
+      s.data.user = u;
+      s.data.isAdmin = isAdmin(u);
+    }
+    return s.data.user;
+  }
+
   @SubscribeMessage('lobby:list')
   lobby() {
     return ack(() => this.game.listLobby());
@@ -114,7 +132,7 @@ export class GameGateway implements OnGatewayInit, OnGatewayConnection, OnGatewa
   join(@ConnectedSocket() s: AuthedSocket, @MessageBody() body: unknown) {
     return ack(async () => {
       const { roomId, code } = roomRef.parse(body);
-      const res = await this.game.join(s.data.user, roomId, { code, isAdmin: s.data.isAdmin });
+      const res = await this.game.join(await this.fresh(s), roomId, { code, isAdmin: s.data.isAdmin });
       s.join(`room:${roomId}`);
       this.rt.toRoom(roomId, 'room:presence', { userId: s.data.user.id, connected: true });
       return res;
@@ -133,12 +151,12 @@ export class GameGateway implements OnGatewayInit, OnGatewayConnection, OnGatewa
 
   @SubscribeMessage('room:start')
   start(@ConnectedSocket() s: AuthedSocket, @MessageBody() body: unknown) {
-    return ack(() => this.game.start(s.data.user, roomRef.parse(body).roomId, s.data.isAdmin));
+    return ack(async () => this.game.start(await this.fresh(s), roomRef.parse(body).roomId, s.data.isAdmin));
   }
 
   @SubscribeMessage('room:rematch')
   rematch(@ConnectedSocket() s: AuthedSocket, @MessageBody() body: unknown) {
-    return ack(() => this.game.rematch(s.data.user, roomRef.parse(body).roomId));
+    return ack(async () => this.game.rematch(await this.fresh(s), roomRef.parse(body).roomId, s.data.isAdmin));
   }
 
   @SubscribeMessage('game:answer')
@@ -153,9 +171,9 @@ export class GameGateway implements OnGatewayInit, OnGatewayConnection, OnGatewa
 
   @SubscribeMessage('chat:send')
   chatSend(@ConnectedSocket() s: AuthedSocket, @MessageBody() body: unknown) {
-    return ack(() => {
+    return ack(async () => {
       const d = chatSend.parse(body);
-      return this.chat.send(s.data.user, s.data.isAdmin, d.conversationId, d.body, d.clientId);
+      return this.chat.send(await this.fresh(s), s.data.isAdmin, d.conversationId, d.body, d.clientId);
     });
   }
 

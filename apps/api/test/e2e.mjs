@@ -36,6 +36,9 @@ async function login(phone, wrongFirst = false) {
   return { cookie, call, socket, emit };
 }
 
+// one admin login for the whole run (a phone may ask for a new code only once a minute)
+let adminSession;
+const adminLogin = async () => (adminSession ??= await login(process.env.ADMIN_PHONE ?? '09120000000'));
 const a = await login('09121111111');
 const b = await login('09122222222', true);
 console.log('wrong code then right code OK');
@@ -185,9 +188,164 @@ async function social() {
 }
 await social();
 
+// ── speed race: only the first correct answer scores; a room lives on between rounds ──
+const once = (p, ev) => new Promise((res) => p.socket.once(ev, res));
+async function speedAndRooms() {
+  const room = await a.call('POST', '/rooms', { name: 'Speed 3s', level: 'A1', isPrivate: true, mode: 'SPEED_RACE', questionCount: 5, durationSec: 60, perQuestionSec: 3 });
+  assert.equal(room.settings.perQuestionSec, 3);
+  await b.call('POST', '/rooms/by-code', { code: room.code });
+  // the host edits the room in the waiting room; a guest may not
+  const renamed = new Promise((res) => b.socket.on('room:state', (st) => st.name === 'Blitzrunde' && res(st)));
+  await a.call('PATCH', `/rooms/${room.id}`, { name: 'Blitzrunde', settings: { perQuestionSec: 4 } });
+  const st = await renamed;
+  assert.equal(st.settings.perQuestionSec, 4);
+  await assert.rejects(b.call('PATCH', `/rooms/${room.id}`, { name: 'Hack' }), /403/);
+  b.socket.off('room:state');
+
+  const results = once(a, 'game:results');
+  const start = once(a, 'game:start');
+  assert.ok((await a.emit('room:start', { roomId: room.id })).ok);
+  const s1 = await start;
+  await sleep(s1.startAt - s1.serverNow + 50);
+  let q = s1.question;
+  const firsts = { a: 0, b: 0 };
+  for (let i = 0; i < 5; i++) {
+    let ra = await a.emit('game:answer', { roomId: room.id, index: q.index, choice: 0 });
+    // an answer that arrives before the question is open on every screen is ignored; send it again
+    for (let t = 0; t < 10 && ra.ok && ra.data.stale; t++) {
+      await sleep(150);
+      ra = await a.emit('game:answer', { roomId: room.id, index: q.index, choice: 0 });
+    }
+    assert.ok(ra.ok && !ra.data.stale, JSON.stringify(ra));
+    const ci = ra.data.correctIndex;
+    const rb = await b.emit('game:answer', { roomId: room.id, index: q.index, choice: ci });
+    assert.ok(rb.ok, JSON.stringify(rb));
+    if (ra.data.correct) {
+      firsts.a++;
+      assert.equal(rb.data.taken, true, 'second correct answer must not score');
+      assert.ok(!rb.data.points);
+    } else {
+      firsts.b++;
+      assert.equal(rb.data.correct, true);
+      assert.equal(rb.data.points, 100);
+    }
+    if (i < 4) {
+      const ev = await once(a, 'game:question');
+      await sleep(ev.qStartAt - ev.serverNow + 50);
+      q = ev.question;
+    }
+  }
+  const res = await results;
+  const pts = Object.fromEntries(res.results.map((r) => [r.user.displayName, r.points]));
+  assert.equal(pts.Sara, firsts.a * 100);
+  assert.equal(pts.Reza, firsts.b * 100);
+  console.log('speed race: only first correct scores OK', JSON.stringify(pts));
+
+  // another round: the guest asks, everybody is back in the same room, a new game id
+  const backA = once(a, 'room:rematch');
+  const r2 = await b.emit('room:rematch', { roomId: room.id });
+  assert.ok(r2.ok, JSON.stringify(r2));
+  const rm = await backA;
+  assert.equal(rm.roomId, room.id);
+  const cur = await a.call('GET', '/rooms/current');
+  assert.equal(cur.roomId, room.id);
+  const sync = await b.emit('room:sync', { roomId: room.id });
+  assert.equal(sync.data.room.status, 'WAITING');
+  assert.notEqual(sync.data.room.gameId, res.gameId);
+  assert.equal(sync.data.room.players.length, 2);
+  console.log('rematch keeps the same room OK');
+
+  // the host leaves: the room closes and the guest is released
+  const closed = once(b, 'room:closed');
+  await a.emit('room:leave', { roomId: room.id });
+  assert.equal((await closed).reason, 'HOST_LEFT');
+  const lobby = await b.emit('lobby:list');
+  assert.ok(!lobby.data.find((r) => r.id === room.id));
+  const bcur = await b.call('GET', '/rooms/current');
+  assert.ok(!bcur.roomId);
+  console.log('host leaving closes the room OK');
+
+  // admin deletes a room; its players are released
+  const admin = await adminLogin();
+  const r3 = await b.call('POST', '/rooms', { name: 'Admin del', level: 'A1', isPrivate: false, mode: 'CLASSIC', types: ['ARTICLE'], questionCount: 5, durationSec: 120 });
+  const closed2 = once(b, 'room:closed');
+  await admin.call('POST', `/admin/rooms/${r3.id}/close`);
+  assert.equal((await closed2).reason, 'ADMIN');
+  console.log('admin room delete OK');
+
+  // only the chosen question types; MIX and PICTURE build fine
+  for (const [mode, types, check] of [
+    ['CLASSIC', ['ARTICLE'], (qs) => qs.every((x) => x.type === 'ARTICLE')],
+    ['CLASSIC', ['PICTURE'], (qs) => qs.every((x) => x.type === 'PICTURE' && /^\/pics\/[a-z0-9-]+\.svg$/.test(x.image))],
+    ['MIX', ['VOCAB'], (qs) => new Set(qs.map((x) => x.type)).size >= 2],
+  ]) {
+    const rr = await b.call('POST', '/rooms', { name: `T ${mode}`, level: 'A1', isPrivate: true, mode, types, questionCount: 12, durationSec: 300 });
+    const stt = once(b, 'game:start');
+    assert.ok((await b.emit('room:start', { roomId: rr.id })).ok);
+    const s = await stt;
+    await sleep(s.startAt - s.serverNow + 50);
+    const qs = [s.question];
+    for (let i = 0; i < 11; i++) {
+      const r = await b.emit('game:answer', { roomId: rr.id, index: i, choice: 0 });
+      if (r.data?.next) qs.push(r.data.next);
+    }
+    assert.ok(check(qs), `${mode} ${types} → ${qs.map((x) => x.type).join(',')}`);
+    await b.emit('room:leave', { roomId: rr.id });
+  }
+  console.log('question types, PICTURE and MIX OK');
+
+  // friend requests: decline cancels, accept makes friends
+  const meA = await a.call('GET', '/auth/me');
+  const meB = await b.call('GET', '/auth/me');
+  await a.call('DELETE', `/friends/${meB.id}`).catch(() => undefined);
+  const req = once(b, 'friend:request');
+  await a.call('POST', '/friends/requests', { userId: meB.id });
+  assert.equal((await req).from.id, meA.id);
+  assert.equal((await a.call('POST', '/friends/relations', { userIds: [meB.id] }))[meB.id], 'SENT');
+  assert.equal((await b.call('POST', '/friends/relations', { userIds: [meA.id] }))[meA.id], 'RECEIVED');
+  const declined = once(a, 'friend:declined');
+  await b.call('POST', `/friends/requests/${meA.id}/decline`);
+  await declined;
+  assert.equal((await a.call('POST', '/friends/relations', { userIds: [meB.id] }))[meB.id], 'NONE');
+  await a.call('POST', '/friends/requests', { userId: meB.id });
+  const added = once(a, 'friend:added');
+  await b.call('POST', `/friends/requests/${meA.id}/accept`);
+  await added;
+  assert.equal((await a.call('POST', '/friends/relations', { userIds: [meB.id] }))[meB.id], 'FRIENDS');
+  console.log('friend requests OK');
+
+  // admin writes in a private chat as «مدیر Frage», then deletes the chat
+  const { conversationId } = await a.call('POST', `/friends/${meB.id}/chat`);
+  await a.call('POST', `/chats/${conversationId}/messages`, { body: 'Hallo!' });
+  const got = once(b, 'chat:message');
+  await admin.call('POST', `/chats/${conversationId}/messages`, { body: 'پیام مدیر' });
+  const gm = await got;
+  assert.equal((gm.message ?? gm).asAdmin, true);
+  const removed = once(b, 'chat:removed');
+  await admin.call('DELETE', `/admin/chats/${conversationId}`);
+  await removed;
+  assert.ok(!(await b.call('GET', '/chats')).items.find((c) => c.id === conversationId));
+  console.log('admin chat send + delete OK');
+
+  // announcements: only for users that exist now, once each
+  const ann = once(b, 'announcement:new');
+  const row = await admin.call('POST', '/admin/announcements', { title: 'Test', body: 'Hallo alle' });
+  await ann;
+  assert.ok((await b.call('GET', '/announcements')).find((x) => x.id === row.id));
+  assert.ok(!(await admin.call('GET', '/announcements')).find((x) => x.id === row.id), 'the author does not get it');
+  await b.call('POST', `/announcements/${row.id}/read`);
+  assert.ok(!(await b.call('GET', '/announcements')).find((x) => x.id === row.id));
+  const late = await login(`0912${String(Date.now()).slice(-7)}`);
+  assert.ok(!(await late.call('GET', '/announcements')).find((x) => x.id === row.id), 'users who sign up later do not get it');
+  await admin.call('DELETE', `/admin/announcements/${row.id}`);
+  late.socket.close();
+  console.log('announcements OK');
+}
+await speedAndRooms();
+
 // ── content editors: the main admin lets a user add questions and words (nothing else) ──
 async function editors() {
-  const admin = await login(process.env.ADMIN_PHONE ?? '09120000000');
+  const admin = await adminLogin();
   const ed = await login('09124444444');
   await ed.call('PATCH', '/auth/profile', { displayName: 'Editor' });
   const edMe = await ed.call('GET', '/auth/me');

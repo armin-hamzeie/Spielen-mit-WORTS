@@ -3,7 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { usePathname, useRouter } from 'next/navigation';
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { api, errMsg } from '@/lib/api';
-import { cue } from '@/lib/feedback';
+import { cue, buzz } from '@/lib/feedback';
 import { emitAck, getSocket } from '@/lib/socket';
 import { MODE_INFO, type ChatEvent, type RoomInvite } from '@/lib/types';
 import { Avatar } from './Avatar';
@@ -22,6 +22,7 @@ export const useSocial = () => useContext(SocialCtx);
 
 type Notice =
   | { id: string; type: 'invite'; invite: RoomInvite }
+  | { id: string; type: 'friend'; from: { id: string; displayName: string; avatar: string } }
   | { id: string; type: 'message'; avatar: string; title: string; text: string; href: string };
 
 /** Live social layer: unread badge, room invites and message previews, wherever the user is in the app. */
@@ -81,10 +82,16 @@ export function SocialProvider({ children }: { children: ReactNode }) {
     const onRead = (e: { userId: string }) => e.userId === me.id && refreshUnread();
     const onInvite = (inv: RoomInvite) => {
       cue('go');
-      navigator.vibrate?.([30, 60, 30]);
+      buzz([30, 60, 30]);
       show({ id: `i-${inv.roomId}`, type: 'invite', invite: inv }, 25000);
     };
-    const onFriend = (e: { user: { displayName: string } }) => toast(`${e.user.displayName} شما را به دوستانش اضافه کرد 🤝`, 'success');
+    const onFriend = (e: { user: { displayName: string } }) => toast(`${e.user.displayName} حالا دوست شماست 🤝`, 'success');
+    const onRequest = (e: { from: { id: string; displayName: string; avatar: string } }) => {
+      cue('tick');
+      buzz(30);
+      show({ id: `f-${e.from.id}`, type: 'friend', from: e.from }, 30000);
+    };
+    s.on('friend:request', onRequest);
     s.on('connect', onConnect);
     s.on('chat:message', onMessage);
     s.on('chat:read', onRead);
@@ -97,6 +104,7 @@ export function SocialProvider({ children }: { children: ReactNode }) {
       s.off('chat:read', onRead);
       s.off('room:invite', onInvite);
       s.off('friend:added', onFriend);
+      s.off('friend:request', onRequest);
     };
   }, [me, refreshUnread, show, toast]);
 
@@ -109,6 +117,16 @@ export function SocialProvider({ children }: { children: ReactNode }) {
     try {
       await emitAck('room:join', { roomId: n.invite.roomId });
       router.push(`/room/${n.invite.roomId}`);
+    } catch (e) {
+      toast(errMsg(e), 'error');
+    }
+  }
+
+  async function answerFriend(n: Extract<Notice, { type: 'friend' }>, accept: boolean) {
+    dismiss(n.id);
+    try {
+      await api(`/friends/requests/${n.from.id}/${accept ? 'accept' : 'decline'}`, { method: 'POST' });
+      if (accept) toast(`${n.from.displayName} به دوستانت اضافه شد 🤝`, 'success');
     } catch (e) {
       toast(errMsg(e), 'error');
     }
@@ -135,7 +153,19 @@ export function SocialProvider({ children }: { children: ReactNode }) {
               className="pointer-events-auto rounded-3xl bg-white p-3 text-slate-800 shadow-card"
               data-notice={n.type}
             >
-              {n.type === 'invite' ? (
+              {n.type === 'friend' ? (
+                <div className="flex items-center gap-3">
+                  <Avatar avatar={n.from.avatar} size={44} ring="accent" />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-extrabold">درخواست دوستی 👋</p>
+                    <p className="mt-0.5 truncate text-xs text-slate-500">{n.from.displayName} می‌خواهد با تو دوست شود</p>
+                  </div>
+                  <div className="flex flex-col gap-1.5">
+                    <button onClick={() => answerFriend(n, true)} className="btn-primary px-4 py-2 text-sm" data-friend-accept>قبول</button>
+                    <button onClick={() => answerFriend(n, false)} className="text-xs font-bold text-slate-400" data-friend-decline>رد</button>
+                  </div>
+                </div>
+              ) : n.type === 'invite' ? (
                 <div className="flex items-center gap-3">
                   <Avatar avatar={n.invite.from.avatar} size={44} ring="accent" />
                   <div className="min-w-0 flex-1">

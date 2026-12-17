@@ -51,10 +51,13 @@ export default function ChatsPage() {
     const onRead = (e: { conversationId: string; userId: string }) => {
       if (e.userId === me.id) setItems((cur) => cur?.map((c) => (c.id === e.conversationId ? { ...c, unread: 0 } : c)) ?? cur);
     };
+    const onRemoved = (e: { conversationId: string }) => setItems((cur) => cur?.filter((c) => c.id !== e.conversationId) ?? cur);
+    s.on('chat:removed', onRemoved);
     s.on('chat:message', onMessage);
     s.on('chat:read', onRead);
     s.on('connect', load);
     return () => {
+      s.off('chat:removed', onRemoved);
       s.off('chat:message', onMessage);
       s.off('chat:read', onRead);
       s.off('connect', load);

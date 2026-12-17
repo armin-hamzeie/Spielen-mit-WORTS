@@ -18,12 +18,12 @@ export function Screen({ children, className, nav = false, bg = 'app-bg' }: { ch
   );
 }
 
-export function Header({ title, back, right }: { title: ReactNode; back?: string | true; right?: ReactNode }) {
+export function Header({ title, back, right }: { title: ReactNode; back?: string | true | (() => void); right?: ReactNode }) {
   const router = useRouter();
   return (
     <div className="sticky top-0 z-30 flex h-16 items-center gap-2 px-4 backdrop-blur-sm">
       {back && (
-        <button aria-label="بازگشت" onClick={() => (back === true ? router.back() : router.push(back))} className="grid size-10 place-items-center rounded-full glass active:scale-95">
+        <button aria-label="بازگشت" onClick={() => (typeof back === 'function' ? back() : back === true ? router.back() : router.push(back))} className="grid size-10 place-items-center rounded-full glass active:scale-95">
           <IBack />
         </button>
       )}

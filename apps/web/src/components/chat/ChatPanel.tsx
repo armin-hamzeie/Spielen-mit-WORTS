@@ -7,7 +7,7 @@ import { fa } from '@/lib/fa';
 import type { ChatMember, ChatMessage } from '@/lib/types';
 import { useChat } from '@/lib/useChat';
 import { Avatar } from '../Avatar';
-import { ICheck, IChecks, IClock, IRefresh, ISend, ITrash } from '../Icons';
+import { ICheck, IChecks, IClock, IRefresh, ISend, IShield, ITrash } from '../Icons';
 import { useToast } from '../providers';
 import { Spinner } from '../ui';
 
@@ -148,16 +148,20 @@ export function ChatPanel({
                 className={clsx('flex items-end gap-2', mine ? 'justify-start' : 'flex-row-reverse justify-start', firstOfGroup && 'pt-1.5')}
                 data-msg={m.id}
               >
-                {!mine && isRoom && (firstOfGroup ? <Avatar avatar={sender?.avatar ?? ''} size={28} /> : <span className="w-7 shrink-0" />)}
+                {!mine && isRoom && (m.asAdmin ? <span className="grid size-7 shrink-0 place-items-center rounded-full bg-amber-400 text-white"><IShield size={15} /></span> : firstOfGroup ? <Avatar avatar={sender?.avatar ?? ''} size={28} /> : <span className="w-7 shrink-0" />)}
                 <div
                   className={clsx(
                     'group relative max-w-[78%] rounded-2xl px-3 py-2 text-[15px] leading-7 shadow-sm',
-                    mine ? 'rounded-br-md text-white' : 'rounded-bl-md bg-white',
+                    mine ? 'rounded-br-md text-white' : m.asAdmin ? 'rounded-bl-md bg-amber-50 ring-1 ring-amber-300' : 'rounded-bl-md bg-white',
                     m.failed && 'opacity-70',
                   )}
                   style={mine ? { backgroundImage: 'linear-gradient(135deg,var(--color-accent-400),var(--color-accent-600))' } : undefined}
                 >
-                  {!mine && isRoom && firstOfGroup && <p className="text-xs font-extrabold text-brand-600">{sender?.displayName ?? 'بازیکن'}</p>}
+                  {m.asAdmin ? (
+                    <p className={clsx('text-xs font-extrabold', mine ? 'text-white/90' : 'text-amber-600')} data-admin-msg>مدیر Frage</p>
+                  ) : (
+                    !mine && isRoom && firstOfGroup && <p className="text-xs font-extrabold text-brand-600">{sender?.displayName ?? 'بازیکن'}</p>
+                  )}
                   {m.deleted ? (
                     <p className={clsx('italic', mine ? 'text-white/80' : 'text-slate-400')}>این پیام حذف شد</p>
                   ) : (

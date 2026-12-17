@@ -5,9 +5,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { AdminShell, fieldBase } from '@/components/admin/AdminShell';
 import { Avatar } from '@/components/Avatar';
 import { ChatPanel } from '@/components/chat/ChatPanel';
-import { IClose } from '@/components/Icons';
+import { IClose, ITrash } from '@/components/Icons';
 import { useAuth, useToast } from '@/components/providers';
-import { Segmented, Spinner } from '@/components/ui';
+import { Segmented, Sheet, Spinner } from '@/components/ui';
 import { api, errMsg } from '@/lib/api';
 import { ago, fa } from '@/lib/fa';
 import { getSocket } from '@/lib/socket';
@@ -34,6 +34,24 @@ export default function AdminChats() {
   const [page, setPage] = useState(1);
   const [data, setData] = useState<{ items: Row[]; hasMore: boolean } | null>(null);
   const [open, setOpen] = useState<Row | null>(null);
+  const [removing, setRemoving] = useState<Row | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  async function removeChat() {
+    if (!removing) return;
+    setBusy(true);
+    try {
+      await api(`/admin/chats/${removing.id}`, { method: 'DELETE' });
+      toast('گفتگو برای همه حذف شد', 'success');
+      if (open?.id === removing.id) setOpen(null);
+      setRemoving(null);
+      load();
+    } catch (e) {
+      toast(errMsg(e), 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
 
   const load = useCallback(() => {
     const qs = new URLSearchParams({ page: String(page) });
@@ -58,8 +76,10 @@ export default function AdminChats() {
       t = setTimeout(load, 400);
     };
     s.on('admin:chat', onChat);
+    s.on('admin:chat-removed', onChat);
     return () => {
       s.off('admin:chat', onChat);
+      s.off('admin:chat-removed', onChat);
       clearTimeout(t);
     };
   }, [load]);
@@ -160,10 +180,14 @@ export default function AdminChats() {
                   <p className="truncate font-extrabold">{name(open)}</p>
                   <p className="truncate text-[11px] text-slate-400" dir="ltr">{open.members.map((m) => `${m.displayName} ${m.phone}`).join(' · ')}</p>
                 </div>
+                <button onClick={() => setRemoving(open)} aria-label="حذف کل گفتگو" className="flex items-center gap-1 rounded-full bg-rose-50 px-3 py-1.5 text-xs font-bold text-bad" data-admin-delete-chat>
+                  <ITrash size={14} /> حذف گفتگو
+                </button>
                 <button onClick={() => setOpen(null)} aria-label="بستن" className="grid size-9 place-items-center rounded-full bg-slate-100 text-slate-500">
                   <IClose size={18} />
                 </button>
               </div>
+              <p className="border-b border-amber-200 bg-amber-50 px-4 py-1.5 text-center text-[11px] font-bold text-amber-700">پیام‌هایی که اینجا می‌فرستی با عنوان «مدیر Frage» برای اعضا نمایش داده می‌شود</p>
               <ChatPanel key={open.id} conversationId={open.id} meId={me.id} className="flex-1" onDelete={del} emptyText="پیامی نیست" />
             </motion.div>
           )}
@@ -171,6 +195,13 @@ export default function AdminChats() {
         {!open && <div className="card hidden place-items-center p-10 text-sm text-slate-400 lg:grid">یک گفتگو را انتخاب کن</div>}
       </div>
       {!data && <Spinner className="hidden" />}
+      <Sheet open={!!removing} onClose={() => setRemoving(null)} title="حذف کل گفتگو">
+        <p className="text-center text-sm leading-7 text-slate-500">همه پیام‌های «{removing ? name(removing) : ''}» برای همه اعضا پاک می‌شود. این کار برگشت‌پذیر نیست.</p>
+        <div className="mt-5 grid grid-cols-2 gap-3">
+          <button className="btn bg-rose-500 text-white" onClick={removeChat} disabled={busy} data-confirm-delete-chat>{busy ? <Spinner /> : 'حذف گفتگو'}</button>
+          <button className="btn bg-slate-100 text-slate-700" onClick={() => setRemoving(null)}>انصراف</button>
+        </div>
+      </Sheet>
     </AdminShell>
   );
 }

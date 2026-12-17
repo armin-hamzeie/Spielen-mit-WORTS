@@ -58,7 +58,7 @@ export class ResultsService {
     const today = todayStr();
 
     await this.db.transaction(async (tx) => {
-      await tx.update(rooms).set({ status: 'FINISHED', endedAt: new Date() }).where(eq(rooms.id, room.id));
+      await tx.update(rooms).set({ status: 'FINISHED', endedAt: new Date() }).where(eq(rooms.id, room.gameId ?? room.id));
       if (results.length) {
         await tx.insert(roomPlayers).values(
           results.map((r) => {
@@ -67,7 +67,7 @@ export class ResultsService {
             const answered = new Set(prog?.answers.map((a) => a.key));
             const answers = [...(prog?.answers ?? []), ...qs.filter((q) => !answered.has(q.key)).map((q) => ({ key: q.key, chosenIndex: null, correct: false, timeMs: 0 }))];
             return {
-              roomId: room.id,
+              roomId: room.gameId ?? room.id,
               userId: r.user.id,
               rank: r.rank,
               correct: r.correct,

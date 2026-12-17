@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, NotFoundException, Param, ParseUUIDPipe, Post, Query, Req, UseGuards } from '@nestjs/common';
 import { z } from 'zod';
 import { AdminGuard, AuthedRequest, AuthGuard, CurrentUser } from '../auth/auth.guard';
 import { parse } from '../common/util';
@@ -33,6 +33,32 @@ export class SocialController {
   add(@CurrentUser() user: User, @Body() body: unknown) {
     const { code } = parse(z.object({ code: z.string().trim().regex(/^\d{6}$/) }), body);
     return this.friends.add(user, code);
+  }
+
+  @Get('friends/requests')
+  requests(@CurrentUser() user: User) {
+    return this.friends.incoming(user.id);
+  }
+
+  @Post('friends/requests')
+  @HttpCode(200)
+  sendRequest(@CurrentUser() user: User, @Body() body: unknown) {
+    const { userId } = parse(z.object({ userId: z.string().uuid() }), body);
+    return this.friends.request(user, userId);
+  }
+
+  @Post('friends/requests/:id/:answer')
+  @HttpCode(200)
+  answerRequest(@CurrentUser() user: User, @Param('id', ParseUUIDPipe) id: string, @Param('answer') answer: string) {
+    if (answer !== 'accept' && answer !== 'decline') throw new NotFoundException();
+    return this.friends.answer(user, id, answer === 'accept');
+  }
+
+  @Post('friends/relations')
+  @HttpCode(200)
+  relations(@CurrentUser() user: User, @Body() body: unknown) {
+    const { userIds } = parse(z.object({ userIds: z.array(z.string().uuid()).max(10) }), body);
+    return this.friends.relations(user.id, userIds);
   }
 
   @Delete('friends/:id')
@@ -143,6 +169,11 @@ export class AdminChatsController {
   @Get(':id')
   detail(@Req() req: AuthedRequest, @Param('id', ParseUUIDPipe) id: string) {
     return this.chat.detail(id, req.user.id, true);
+  }
+
+  @Delete(':id')
+  removeChat(@Param('id', ParseUUIDPipe) id: string) {
+    return this.chat.adminDeleteConversation(id);
   }
 
   @Delete('messages/:id')

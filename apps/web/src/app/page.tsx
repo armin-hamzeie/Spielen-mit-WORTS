@@ -7,7 +7,8 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 import { Avatar } from '@/components/Avatar';
 import { CreateRoomSheet } from '@/components/CreateRoomSheet';
-import { IFlame, IGem, IGlobe, IKey, ILock, IPlus, IShield } from '@/components/Icons';
+import { IFlame, IGem, IGlobe, IKey, ILock, IPlus, IShield, ITrash } from '@/components/Icons';
+import { DeleteRoomSheet } from '@/components/admin/DeleteRoomSheet';
 import { JoinCodeSheet } from '@/components/JoinCodeSheet';
 import { useAuth, useToast } from '@/components/providers';
 import { Empty, LevelBadge, Screen, Spinner } from '@/components/ui';
@@ -34,6 +35,7 @@ export default function Home() {
   const [daily, setDaily] = useState<Daily | null>(null);
   const [current, setCurrent] = useState<string | null>(null);
   const [startingDaily, setStartingDaily] = useState(false);
+  const [deleting, setDeleting] = useState<LobbyRoom | null>(null);
   const toast = useToast();
   const router = useRouter();
 
@@ -43,19 +45,32 @@ export default function Home() {
     api<{ roomId: string | null }>('/rooms/current').then((r) => setCurrent(r.roomId)).catch(() => undefined);
   }, [me]);
 
-  // live lobby
+  // live lobby: pushed over the socket; HTTP as a fallback (socket down, app back from background)
   useEffect(() => {
     if (!me) return;
     const s = getSocket();
     const onRooms = (list: LobbyRoom[]) => setRooms(list);
     s.on('lobby:rooms', onRooms);
-    const load = () => emitAck<LobbyRoom[]>('lobby:list').then(setRooms).catch(() => undefined);
+    const viaHttp = () => api<LobbyRoom[]>('/rooms').then(setRooms).catch(() => setRooms((r) => r ?? []));
+    const load = () => (s.connected ? emitAck<LobbyRoom[]>('lobby:list').then(setRooms).catch(viaHttp) : viaHttp());
+    const refreshCurrent = () => api<{ roomId: string | null }>('/rooms/current').then((r) => setCurrent(r.roomId)).catch(() => undefined);
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible') return;
+      load();
+      refreshCurrent();
+    };
     s.on('connect', load);
-    if (s.connected) load();
-    else api<LobbyRoom[]>('/rooms').then(setRooms).catch(() => setRooms([]));
+    s.on('room:closed', refreshCurrent);
+    document.addEventListener('visibilitychange', onVisible);
+    load();
+    // a safety net in case the live connection is blocked on the way (proxy, flaky mobile data)
+    const poll = setInterval(() => !s.connected && document.visibilityState === 'visible' && load(), 8000);
     return () => {
       s.off('lobby:rooms', onRooms);
       s.off('connect', load);
+      s.off('room:closed', refreshCurrent);
+      document.removeEventListener('visibilitychange', onVisible);
+      clearInterval(poll);
     };
   }, [me]);
 
@@ -64,6 +79,7 @@ export default function Home() {
   async function openRoom(r: LobbyRoom) {
     if (r.players.some((p) => p.id === me?.id)) return router.push(`/room/${r.id}`);
     if (r.status === 'PLAYING' && !me?.isAdmin) return toast('بازی این اتاق شروع شده؛ کمی صبر کن یا اتاق دیگری انتخاب کن');
+    if (r.status === 'FINISHED' && !me?.isAdmin) return toast('این اتاق بین دو دست است؛ کمی بعد دوباره امتحان کن');
     if (r.isPrivate && !me?.isAdmin) return setCodeFor({ open: true, roomId: r.id, name: r.name });
     try {
       await emitAck('room:join', { roomId: r.id });
@@ -128,7 +144,7 @@ export default function Home() {
               <span className="absolute inline-flex size-full animate-ping rounded-full bg-white opacity-75" />
               <span className="relative inline-flex size-3 rounded-full bg-white" />
             </span>
-            هنوز در یک اتاق هستی؛ برگرد به بازی
+            هنوز در یک اتاق هستی؛ برگرد به اتاق
             <span className="mr-auto">←</span>
           </motion.button>
         )}
@@ -202,15 +218,12 @@ export default function Home() {
         ) : (
           <AnimatePresence initial={false}>
             {shown.map((r, i) => (
+              <motion.div key={r.id} layout initial={{ opacity: 0, y: 16, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1, transition: { delay: Math.min(i, 6) * 0.04 } }} exit={{ opacity: 0, scale: 0.95 }} className="relative">
               <motion.button
-                key={r.id}
-                layout
-                initial={{ opacity: 0, y: 16, scale: 0.98 }}
-                animate={{ opacity: 1, y: 0, scale: 1, transition: { delay: Math.min(i, 6) * 0.04 } }}
-                exit={{ opacity: 0, scale: 0.95 }}
                 whileTap={{ scale: 0.98 }}
                 onClick={() => openRoom(r)}
                 className="card flex w-full items-center gap-3 p-4 text-right"
+                data-lobby-room={r.id}
               >
                 <div className="grid size-12 shrink-0 place-items-center rounded-2xl bg-brand-50 text-2xl">{MODE_INFO[r.mode].icon}</div>
                 <div className="min-w-0 flex-1">
@@ -225,8 +238,8 @@ export default function Home() {
                   </div>
                 </div>
                 <div className="flex flex-col items-end gap-1.5">
-                  <span className={clsx('chip', r.status === 'WAITING' ? 'bg-emerald-100 text-emerald-700' : 'bg-accent-400/20 text-accent-600')}>
-                    {r.status === 'WAITING' ? 'در انتظار' : <><span className="size-1.5 animate-pulse rounded-full bg-accent-500" /> در حال بازی</>}
+                  <span className={clsx('chip', r.status === 'WAITING' ? 'bg-emerald-100 text-emerald-700' : r.status === 'FINISHED' ? 'bg-slate-100 text-slate-500' : 'bg-accent-400/20 text-accent-600')}>
+                    {r.status === 'WAITING' ? 'در انتظار' : r.status === 'FINISHED' ? 'بین دو دست' : <><span className="size-1.5 animate-pulse rounded-full bg-accent-500" /> در حال بازی</>}
                   </span>
                   <div className="flex items-center">
                     <div className="flex -space-x-2 space-x-reverse">
@@ -238,12 +251,24 @@ export default function Home() {
                   </div>
                 </div>
               </motion.button>
+              {me.isAdmin && (
+                <button
+                  onClick={() => setDeleting(r)}
+                  aria-label={`حذف اتاق ${r.name}`}
+                  className="absolute -top-2 -left-2 grid size-8 place-items-center rounded-full bg-rose-500 text-white shadow-soft active:scale-95"
+                  data-home-delete-room={r.id}
+                >
+                  <ITrash size={15} />
+                </button>
+              )}
+              </motion.div>
             ))}
           </AnimatePresence>
         )}
       </div>
 
       <CreateRoomSheet open={createOpen} onClose={() => setCreateOpen(false)} />
+      {me.isAdmin && <DeleteRoomSheet room={deleting} onClose={() => setDeleting(null)} />}
       <JoinCodeSheet open={codeFor.open} roomId={codeFor.roomId} roomName={codeFor.name} onClose={() => setCodeFor({ open: false })} />
     </Screen>
   );

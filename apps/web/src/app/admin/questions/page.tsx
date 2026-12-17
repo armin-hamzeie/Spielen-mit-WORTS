@@ -10,8 +10,9 @@ import { LevelBadge, Segmented, Sheet, Spinner, Toggle } from '@/components/ui';
 import { api, errMsg } from '@/lib/api';
 import { fa } from '@/lib/fa';
 import { LEVELS, TYPE_LABEL, type Level, type QuestionType } from '@/lib/types';
+import { fitPhoto } from '@/lib/photo';
 
-interface Q { id: number; type: QuestionType; level: Level; prompt: string; options: string[]; correctIndex: number; explanation: string | null; active: boolean; createdByName?: string | null }
+interface Q { id: number; type: QuestionType; level: Level; prompt: string; options: string[]; correctIndex: number; explanation: string | null; active: boolean; image?: string | null; createdByName?: string | null }
 const TYPES = Object.keys(TYPE_LABEL) as QuestionType[];
 const empty = (): Omit<Q, 'id'> => ({ type: 'GRAMMAR', level: 'A1', prompt: '', options: ['', '', '', ''], correctIndex: 0, explanation: '', active: true });
 
@@ -73,6 +74,10 @@ export default function QuestionsAdmin() {
                 <button aria-label="حذف" className="grid size-8 place-items-center rounded-lg bg-rose-50 text-bad" onClick={() => remove(q.id)}><ITrash size={16} /></button>
               </span>}
             </div>
+            {q.image && (
+              // eslint-disable-next-line @next/next/no-img-element -- small uploaded picture
+              <img src={q.image} alt="" className="mt-2 size-20 rounded-xl bg-slate-50 object-contain" />
+            )}
             <p className="mt-2 font-extrabold"><BidiText text={q.prompt} /></p>
             <div className="mt-2 grid grid-cols-2 gap-1.5 text-sm">
               {q.options.map((o, i) => (
@@ -109,7 +114,21 @@ function QuestionSheet({ value, onClose, onSaved }: { value: (Omit<Q, 'id'> & { 
   }
   if (!q) return <Sheet open={false} onClose={onClose}>{null}</Sheet>;
   const options = q.options.map((o) => o.trim()).filter(Boolean);
-  const valid = q.prompt.trim() && options.length >= 2 && q.correctIndex < options.length && q.options[q.correctIndex]?.trim();
+  const valid = q.prompt.trim() && options.length >= 2 && q.correctIndex < options.length && q.options[q.correctIndex]?.trim() && (q.type !== 'PICTURE' || !!q.image);
+
+  async function pickImage(file: File | undefined) {
+    if (!file || !q) return;
+    setBusy(true);
+    try {
+      const data = await fitPhoto(file);
+      const { image } = await api<{ image: string }>('/admin/question-images', { body: { data } });
+      setQ({ ...q, image });
+    } catch (e) {
+      toast(errMsg(e), 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function save() {
     if (!q) return;
@@ -118,7 +137,7 @@ function QuestionSheet({ value, onClose, onSaved }: { value: (Omit<Q, 'id'> & { 
       // keep the correct answer's position after empty options are removed
       const filled = q.options.map((o, i) => ({ o: o.trim(), i })).filter((x) => x.o);
       const correctIndex = filled.findIndex((x) => x.i === q.correctIndex);
-      const body = { type: q.type, level: q.level, prompt: q.prompt.trim(), options: filled.map((x) => x.o), correctIndex, explanation: q.explanation?.trim() || null, active: q.active };
+      const body = { type: q.type, level: q.level, prompt: q.prompt.trim(), options: filled.map((x) => x.o), correctIndex, explanation: q.explanation?.trim() || null, active: q.active, image: q.type === 'PICTURE' ? q.image : null };
       await api(q.id ? `/admin/questions/${q.id}` : '/admin/questions', { method: q.id ? 'PATCH' : 'POST', body });
       toast('ذخیره شد', 'success');
       onSaved();
@@ -137,7 +156,22 @@ function QuestionSheet({ value, onClose, onSaved }: { value: (Omit<Q, 'id'> & { 
         <select className={inputCls} value={q.type} onChange={(e) => setQ({ ...q, type: e.target.value as QuestionType })}>
           {TYPES.map((t) => <option key={t} value={t}>{TYPE_LABEL[t]}</option>)}
         </select>
-        <textarea className={clsx(inputCls, 'min-h-20')} dir="auto" placeholder="متن سوال (مثلاً: Ich ___ aus dem Iran.)" value={q.prompt} onChange={(e) => setQ({ ...q, prompt: e.target.value })} />
+        {q.type === 'PICTURE' && (
+          <label className="flex cursor-pointer items-center gap-3 rounded-2xl border-2 border-dashed border-slate-300 p-3" data-question-image-input>
+            {q.image ? (
+              // eslint-disable-next-line @next/next/no-img-element -- preview of the uploaded picture
+              <img src={q.image} alt="" className="size-20 rounded-xl bg-slate-50 object-contain" />
+            ) : (
+              <span className="grid size-20 place-items-center rounded-xl bg-slate-100 text-3xl">🖼️</span>
+            )}
+            <span className="text-sm text-slate-600">
+              <span className="block font-bold text-slate-800">{q.image ? 'عوض کردن عکس' : 'انتخاب عکس سؤال'}</span>
+              عکس واضح؛ زیرش سؤالی بنویس که از روی عکس جواب داده شود (مثلاً «Was ist das?»)
+            </span>
+            <input type="file" accept="image/*" className="hidden" onChange={(e) => pickImage(e.target.files?.[0])} />
+          </label>
+        )}
+        <textarea className={clsx(inputCls, 'min-h-20')} dir="auto" placeholder={q.type === 'PICTURE' ? 'سؤال زیر عکس (مثلاً: Was ist das? یا این تصویر چیست؟)' : 'متن سوال (مثلاً: Ich ___ aus dem Iran.)'} value={q.prompt} onChange={(e) => setQ({ ...q, prompt: e.target.value })} />
         <div className="space-y-2">
           <p className="text-sm font-bold text-slate-600">گزینه‌ها (دایره = جواب درست)</p>
           {q.options.map((o, i) => (

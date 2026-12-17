@@ -34,10 +34,15 @@ export function useRoom(roomId: string) {
   const [reveal, setReveal] = useState<Reveal | null>(null);
   const [code, setCode] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [rematch, setRematch] = useState<{ roomId: string; by: { id: string; displayName: string }; code: string | null } | null>(null);
+  /** somebody brought the finished room back to the waiting room («یک دست دیگر») */
+  const [rematch, setRematch] = useState<{ by: { id: string; displayName: string } } | null>(null);
+  /** the room was closed while the results were on screen (host left): keep them, show a note */
+  const [closed, setClosed] = useState<string | null>(null);
+  const statusRef = useRef<string | null>(null);
   const pendingQuestion = useRef<{ q: PublicQuestion; at: number } | null>(null);
 
   const applySync = useCallback((r: SyncResult) => {
+    statusRef.current = r.room.status;
     setRoom(r.room);
     setSpectator(r.spectator);
     if (r.room.code) setCode(r.room.code);
@@ -68,12 +73,14 @@ export function useRoom(roomId: string) {
     const s = getSocket();
     const onState = (r: RoomState) => {
       if (r.id !== roomId) return;
+      statusRef.current = r.status;
       setRoom((prev) => ({ ...r, code: r.code ?? prev?.code ?? null }));
       if (r.status === 'FINISHED' && r.results) setResults(r.results);
     };
     const onCode = (d: { roomId: string; code: string }) => d.roomId === roomId && setCode(d.code);
     const onStart = (d: { startAt: number; endsAt: number; question: PublicQuestion; qEndsAt: number | null }) => {
       setResults(null);
+      setRematch(null);
       setFinished(false);
       setScore(0);
       setReveal(null);
@@ -100,6 +107,7 @@ export function useRoom(roomId: string) {
     };
     const onResults = (d: { roomId: string; results: PlayerResult[] }) => {
       if (d.roomId !== roomId) return;
+      statusRef.current = 'FINISHED';
       setResults(d.results);
       setQuestion(null);
       setRoom((r) => (r ? { ...r, status: 'FINISHED', results: d.results } : r));
@@ -111,10 +119,16 @@ export function useRoom(roomId: string) {
     };
     const onClosed = (d: { roomId: string; reason: string }) => {
       if (d.roomId !== roomId) return;
-      toast(d.reason === 'ADMIN' ? 'این اتاق توسط مدیر بسته شد' : 'اتاق بسته شد');
+      const msg = d.reason === 'ADMIN' ? 'این اتاق توسط مدیر حذف شد' : d.reason === 'HOST_LEFT' ? 'سازنده از اتاق خارج شد و اتاق بسته شد' : 'اتاق بسته شد';
+      // results stay readable after the room closes; elsewhere go home
+      if (statusRef.current === 'FINISHED') {
+        setClosed(msg);
+        return;
+      }
+      toast(msg);
       router.replace('/');
     };
-    const onRematch = (d: { roomId: string; by: { id: string; displayName: string }; code: string | null }) => setRematch(d);
+    const onRematch = (d: { roomId: string; by: { id: string; displayName: string } }) => d.roomId === roomId && setRematch({ by: d.by });
 
     s.on('room:state', onState);
     s.on('room:code', onCode);
@@ -167,5 +181,5 @@ export function useRoom(roomId: string) {
     } else if (fb.next) setQuestion(fb.next);
   }, []);
 
-  return { room, question, score, finished, spectator, results, reveal, code, error, rematch, answer, advance, setQuestion, setFinished, reload: join };
+  return { room, question, score, finished, spectator, results, reveal, code, error, rematch, closed, answer, advance, setQuestion, setFinished, reload: join };
 }

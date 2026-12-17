@@ -33,6 +33,8 @@ export function QuestionView({ question, onAnswer, onDone, revealIndex, locked }
   const [sending, setSending] = useState(false);
   const doneRef = useRef(false);
   const isArticle = question.type === 'ARTICLE';
+  /** der/die/das buttons: article questions and picture questions that ask for the article */
+  const articleButtons = isArticle || question.options.join('|') === 'der|die|das';
   const german = isGerman(question.prompt);
 
   const qKey = `${question.index}:${question.prompt}`;
@@ -88,13 +90,24 @@ export function QuestionView({ question, onAnswer, onDone, revealIndex, locked }
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={{ opacity: 0, y: -24, scale: 0.97 }}
           transition={{ type: 'spring', stiffness: 320, damping: 30 }}
-          className="relative mx-5 mt-3 flex min-h-[30dvh] flex-col items-center justify-center rounded-[2rem] glass px-6 py-8 text-center shadow-card"
+          className={clsx('relative mx-5 mt-3 flex min-h-[30dvh] flex-col items-center justify-center rounded-[2rem] glass px-6 text-center shadow-card', question.image ? 'py-5' : 'py-8')}
         >
           <span className="absolute top-4 right-4 chip bg-white/25 text-white">{TYPE_LABEL[question.type]}</span>
           {isArticle && <p className="mb-3 text-sm text-white/80">آرتیکل درست را انتخاب کن</p>}
+          {question.image && (
+            <motion.div
+              initial={{ scale: 0.6, opacity: 0, rotate: -6 }}
+              animate={{ scale: 1, opacity: 1, rotate: 0 }}
+              transition={{ type: 'spring', stiffness: 260, damping: 18, delay: 0.05 }}
+              className="mb-4 grid size-[min(40vw,19dvh)] place-items-center rounded-[1.75rem] bg-white p-3 shadow-[0_12px_30px_-10px_rgb(0_0_0/0.35)]"
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element -- tiny static svg / uploaded image, no optimizer needed */}
+              <img src={question.image} alt="تصویر سؤال" className="size-full object-contain" draggable={false} data-question-image />
+            </motion.div>
+          )}
           <p
             dir={german ? 'ltr' : 'rtl'}
-            className={clsx('font-extrabold leading-relaxed text-balance', german && 'de', question.prompt.length > 90 ? 'text-lg' : question.prompt.length > 40 ? 'text-xl' : isArticle ? 'text-4xl' : 'text-3xl')}
+            className={clsx('font-extrabold leading-relaxed text-balance', german && 'de', question.prompt.length > 90 ? 'text-lg' : question.prompt.length > 40 ? 'text-xl' : question.image ? 'text-2xl' : isArticle ? 'text-4xl' : 'text-3xl')}
           >
             {isArticle && chosen !== null && correctIndex !== null ? (
               <motion.span initial={{ opacity: 0, x: -8 }} animate={{ opacity: 1, x: 0 }} className="text-accent-300">
@@ -115,7 +128,7 @@ export function QuestionView({ question, onAnswer, onDone, revealIndex, locked }
 
       {/* answers: thumb zone, full width so long answers wrap nicely */}
       <div className="mt-auto px-5 pt-5 pb-6">
-        {isArticle ? (
+        {articleButtons ? (
           <div className="grid grid-cols-3 gap-3" dir="ltr">
             {question.options.map((o, i) => {
               const s = state(i);

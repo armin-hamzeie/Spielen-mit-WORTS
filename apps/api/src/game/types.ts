@@ -32,6 +32,13 @@ export interface LiveRoom {
   qEndsAt?: number;
   /** id of the persisted rooms row's kind */
   kind: 'MULTI' | 'PRACTICE' | 'DAILY';
+  /**
+   * rooms row of the current (or last) round. A multiplayer room lives on between rounds
+   * under the same id (url, chat, code); every round gets its own row for history.
+   */
+  gameId?: string;
+  /** the host left during a round: the room closes once the results are out */
+  hostLeft?: boolean;
 }
 
 export interface Progress {
@@ -47,6 +54,7 @@ export interface PublicQuestion {
   type: QuestionType;
   prompt: string;
   options: string[];
+  image?: string | null;
 }
 
 export interface PlayerResult {

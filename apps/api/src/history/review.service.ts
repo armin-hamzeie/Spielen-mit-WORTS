@@ -7,6 +7,7 @@ export const TYPE_LABEL: Record<QuestionType, string> = {
   ARTICLE: 'آرتیکل',
   DE_FA: 'معنا (آلمانی ← فارسی)',
   FA_DE: 'معنا (فارسی ← آلمانی)',
+  PICTURE: 'تصویری',
 };
 
 /** Well-known noun endings that predict the article (with the usual exceptions noted). */
@@ -23,6 +24,7 @@ export interface ReviewItem {
   type: QuestionType;
   typeLabel: string;
   prompt: string;
+  image: string | null;
   options: string[];
   chosenIndex: number | null;
   correctIndex: number;
@@ -56,7 +58,7 @@ export class ReviewService {
       const chosen = a?.chosenIndex ?? null;
       const timeMs = a?.timeMs ?? 0;
       let hint: string | null = null;
-      if (q.type === 'ARTICLE' && q.noun) {
+      if ((q.type === 'ARTICLE' || q.type === 'PICTURE') && q.noun) {
         const rule = ARTICLE_RULES.find((r) => r.re.test(q.noun!));
         if (rule && rule.article === q.options[q.correctIndex]) hint = rule.label;
       }
@@ -66,6 +68,7 @@ export class ReviewService {
         type: q.type,
         typeLabel: TYPE_LABEL[q.type],
         prompt: q.prompt,
+        image: q.image ?? null,
         options: q.options,
         chosenIndex: chosen,
         correctIndex: q.correctIndex,

@@ -1,7 +1,12 @@
 export const LEVELS = ['A1', 'A2', 'B1', 'B2'] as const;
 export type Level = (typeof LEVELS)[number];
-export type QuestionType = 'VOCAB' | 'GRAMMAR' | 'ARTICLE' | 'DE_FA' | 'FA_DE';
-export type GameMode = 'CLASSIC' | 'ARTICLE_BLITZ' | 'SPEED_RACE';
+export const QUESTION_TYPES = ['VOCAB', 'GRAMMAR', 'ARTICLE', 'DE_FA', 'FA_DE', 'PICTURE'] as const;
+export type QuestionType = (typeof QUESTION_TYPES)[number];
+export const GAME_MODES = ['CLASSIC', 'MIX', 'ARTICLE_BLITZ', 'SPEED_RACE'] as const;
+export type GameMode = (typeof GAME_MODES)[number];
+/** speed race: seconds per question */
+export const PER_QUESTION_MIN = 3;
+export const PER_QUESTION_MAX = 120;
 
 export const TYPE_LABEL: Record<QuestionType, string> = {
   VOCAB: 'لغت',
@@ -9,12 +14,14 @@ export const TYPE_LABEL: Record<QuestionType, string> = {
   ARTICLE: 'آرتیکل',
   DE_FA: 'آلمانی ← فارسی',
   FA_DE: 'فارسی ← آلمانی',
+  PICTURE: 'تصویری',
 };
 
 export const MODE_INFO: Record<GameMode, { label: string; desc: string; icon: string }> = {
   CLASSIC: { label: 'کلاسیک', desc: 'هر کس با سرعت خودش؛ نتیجه برای همه همزمان', icon: '🎯' },
+  MIX: { label: 'ترکیبی', desc: 'همه نوع سؤال، کاملاً تصادفی؛ هر سؤال یک سورپرایز', icon: '🎲' },
   ARTICLE_BLITZ: { label: 'بلیتس آرتیکل', desc: 'فقط der / die / das، سریع و پرهیجان', icon: '⚡' },
-  SPEED_RACE: { label: 'مسابقه سرعت', desc: 'همه یک سوال را همزمان می‌بینند؛ اولین جواب درست امتیاز بیشتری دارد', icon: '🏁' },
+  SPEED_RACE: { label: 'مسابقه سرعت', desc: 'همه یک سؤال را همزمان می‌بینند؛ فقط اولین جواب درست امتیاز می‌گیرد', icon: '🏁' },
 };
 
 export interface Me {
@@ -48,8 +55,9 @@ export interface LobbyRoom {
   name: string;
   level: Level;
   isPrivate: boolean;
-  status: 'WAITING' | 'PLAYING';
+  status: 'WAITING' | 'PLAYING' | 'FINISHED';
   mode: GameMode;
+  types: QuestionType[];
   questionCount: number;
   durationSec: number;
   maxPlayers: number;
@@ -89,6 +97,8 @@ export interface RoomState {
   hostId: string;
   status: 'WAITING' | 'COUNTDOWN' | 'PLAYING' | 'FINISHED' | 'CLOSED';
   kind: 'MULTI' | 'PRACTICE' | 'DAILY';
+  /** id of the current (or last) round, for its history/review */
+  gameId: string;
   settings: RoomSettings;
   startAt: number | null;
   endsAt: number | null;
@@ -106,6 +116,7 @@ export interface PublicQuestion {
   type: QuestionType;
   prompt: string;
   options: string[];
+  image?: string | null;
 }
 
 export interface AnswerFeedback {
@@ -118,6 +129,9 @@ export interface AnswerFeedback {
   points?: number;
   first?: boolean;
   stale?: boolean;
+  /** speed race: somebody else answered correctly first */
+  taken?: boolean;
+  firstCorrectUserId?: string;
 }
 
 export interface ReviewItem {
@@ -126,6 +140,7 @@ export interface ReviewItem {
   type: QuestionType;
   typeLabel: string;
   prompt: string;
+  image?: string | null;
   options: string[];
   chosenIndex: number | null;
   correctIndex: number;
@@ -164,6 +179,8 @@ export interface ChatMessage {
   senderId: string;
   body: string;
   deleted: boolean;
+  /** written by the admin from the admin chats page */
+  asAdmin?: boolean;
   clientId: string | null;
   createdAt: string;
   /** client-only: still sending / failed to send */

@@ -24,6 +24,12 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="fa" dir="rtl">
       <head>
         <link rel="preload" href="/fonts/vazirmatn-frage.woff2" as="font" type="font/woff2" crossOrigin="anonymous" />
+        {/* Chrome may offer installing before React is up: keep its prompt for the install dialog */}
+        <script
+          dangerouslySetInnerHTML={{
+            __html: "addEventListener('beforeinstallprompt',function(e){e.preventDefault();window.__frageBip=e;dispatchEvent(new Event('frage-bip'))})",
+          }}
+        />
       </head>
       <body>
         <Providers>{children}</Providers>

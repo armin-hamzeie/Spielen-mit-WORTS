@@ -4,14 +4,14 @@ import type Redis from 'ioredis';
 import { REDIS } from '../common/redis';
 import { blockedReason, toPublic, UsersService } from '../auth/users.service';
 import { DB, Db } from '../db/db';
-import { friendships, User, users } from '../db/schema';
+import { friendRequests, friendships, User, users } from '../db/schema';
 import { GameService } from '../game/game.service';
 import { PresenceService } from '../game/presence.service';
 import { RealtimeService } from '../game/realtime.service';
 import { ChatService } from './chat.service';
 import { PushService } from './push.service';
 
-const MODE_FA: Record<string, string> = { CLASSIC: 'کلاسیک', ARTICLE_BLITZ: 'آرتیکل', SPEED_RACE: 'مسابقه سرعت' };
+const MODE_FA: Record<string, string> = { CLASSIC: 'کلاسیک', ARTICLE_BLITZ: 'آرتیکل', SPEED_RACE: 'مسابقه سرعت', MIX: 'ترکیبی' };
 
 @Injectable()
 export class FriendsService implements OnApplicationBootstrap {
@@ -80,6 +80,93 @@ export class FriendsService implements OnApplicationBootstrap {
       this.push.send([other.id], { title: 'دوست جدید', body: `${mePub.displayName} شما را به دوستانش اضافه کرد`, url: '/friends', tag: 'friend' });
     }
     return { user: { ...toPublic(other), online: await this.presence.isOnline(other.id) } };
+  }
+
+  private async pushIfOffline(userId: string, title: string, body: string, tag: string) {
+    if (!(await this.presence.isOnline(userId))) this.push.send([userId], { title, body, url: '/friends', tag });
+  }
+
+  private async makeFriends(a: string, b: string) {
+    await this.db
+      .insert(friendships)
+      .values([
+        { userId: a, friendId: b },
+        { userId: b, friendId: a },
+      ])
+      .onConflictDoNothing();
+    await this.db
+      .delete(friendRequests)
+      .where(or(and(eq(friendRequests.fromId, a), eq(friendRequests.toId, b)), and(eq(friendRequests.fromId, b), eq(friendRequests.toId, a))));
+  }
+
+  /** Friend request to someone met in a game room. If they already asked us, it is accepted right away. */
+  async request(me: User, toId: string) {
+    if (toId === me.id) throw new BadRequestException({ message: 'این خودتان هستید', code: 'SELF' });
+    const key = `friendreq:${me.id}`;
+    const n = await this.redis.incr(key);
+    if (n === 1) await this.redis.expire(key, 3600);
+    if (n > 40) throw new HttpException({ message: 'درخواست زیاد. کمی بعد دوباره امتحان کنید.' }, HttpStatus.TOO_MANY_REQUESTS);
+    const [other] = await this.usersSvc.byIds([toId]);
+    if (!other || other.status === 'BANNED') throw new NotFoundException({ message: 'کاربر پیدا نشد' });
+    if (await this.chat.areFriends(me.id, toId)) return { status: 'FRIENDS' as const };
+    const mePub = toPublic(me);
+    const [reverse] = await this.db.select().from(friendRequests).where(and(eq(friendRequests.fromId, toId), eq(friendRequests.toId, me.id)));
+    if (reverse) {
+      await this.makeFriends(me.id, toId);
+      this.rt.toUser(toId, 'friend:added', { user: mePub });
+      await this.pushIfOffline(toId, 'دوست جدید 🤝', `${mePub.displayName} درخواست دوستی شما را پذیرفت`, 'friend');
+      return { status: 'FRIENDS' as const };
+    }
+    const [inserted] = await this.db.insert(friendRequests).values({ fromId: me.id, toId }).onConflictDoNothing().returning();
+    if (inserted) {
+      this.rt.toUser(toId, 'friend:request', { from: mePub });
+      if (!(await this.presence.isOnline(toId))) {
+        this.push.send([toId], { title: 'درخواست دوستی', body: `${mePub.displayName} می‌خواهد با شما دوست شود`, url: '/friends', tag: `freq-${me.id}` });
+      }
+    }
+    return { status: 'SENT' as const };
+  }
+
+  /** Relation of the viewer to some users, for the in-room player sheet. */
+  async relations(meId: string, ids: string[]) {
+    const out: Record<string, 'FRIENDS' | 'SENT' | 'RECEIVED' | 'NONE'> = {};
+    for (const id of ids) {
+      if (id === meId) continue;
+      if (await this.chat.areFriends(meId, id)) out[id] = 'FRIENDS';
+      else {
+        const rows = await this.db
+          .select()
+          .from(friendRequests)
+          .where(or(and(eq(friendRequests.fromId, meId), eq(friendRequests.toId, id)), and(eq(friendRequests.fromId, id), eq(friendRequests.toId, meId))));
+        out[id] = rows.some((r) => r.fromId === meId) ? 'SENT' : rows.length ? 'RECEIVED' : 'NONE';
+      }
+    }
+    return out;
+  }
+
+  async incoming(userId: string) {
+    const rows = await this.db
+      .select({ id: users.id, displayName: users.displayName, avatar: users.avatar, at: friendRequests.createdAt })
+      .from(friendRequests)
+      .innerJoin(users, eq(users.id, friendRequests.fromId))
+      .where(eq(friendRequests.toId, userId))
+      .orderBy(desc(friendRequests.createdAt));
+    return rows.map((r) => ({ ...toPublic(r), at: r.at.toISOString() }));
+  }
+
+  async answer(me: User, fromId: string, accept: boolean) {
+    const [req] = await this.db.select().from(friendRequests).where(and(eq(friendRequests.fromId, fromId), eq(friendRequests.toId, me.id)));
+    if (!req) throw new NotFoundException({ message: 'این درخواست دیگر وجود ندارد' });
+    if (accept) {
+      await this.makeFriends(me.id, fromId);
+      this.rt.toUser(fromId, 'friend:added', { user: toPublic(me) });
+      await this.pushIfOffline(fromId, 'دوست جدید 🤝', `${toPublic(me).displayName} درخواست دوستی شما را پذیرفت`, 'friend');
+    } else {
+      await this.db.delete(friendRequests).where(and(eq(friendRequests.fromId, fromId), eq(friendRequests.toId, me.id)));
+      // the request is cancelled: the sender can ask again later
+      this.rt.toUser(fromId, 'friend:declined', { userId: me.id });
+    }
+    return { ok: true };
   }
 
   async remove(userId: string, friendId: string) {

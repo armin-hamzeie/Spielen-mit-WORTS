@@ -32,6 +32,11 @@ async function bootstrap() {
   app.set('trust proxy', config.trustProxy);
   app.disable('x-powered-by');
   app.use(cookieParser());
+  // API answers are live data: no browser, proxy or CDN may cache them (images override this).
+  app.use((_req: unknown, res: { setHeader(k: string, v: string): void }, next: () => void) => {
+    res.setHeader('Cache-Control', 'no-store');
+    next();
+  });
   // CSV imports and profile pictures are bigger than the 100 KB default
   app.useBodyParser('json', { limit: '3mb' });
   app.setGlobalPrefix('api');
