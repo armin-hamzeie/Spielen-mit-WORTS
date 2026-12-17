@@ -2,7 +2,8 @@ import { Inject, Injectable } from '@nestjs/common';
 import { and, eq, inArray } from 'drizzle-orm';
 import { DB, Db } from '../db/db';
 import { ARTICLES, Level, LEVELS, QUESTION_TYPES, QuestionSnapshot, QuestionType, questions, RoomSettings, words, Word } from '../db/schema';
-import { sample, shuffle } from '../common/util';
+import { shuffle } from '../common/util';
+import { pickDistractors } from './distractors';
 import { Picture, PICTURES } from './pictures';
 
 const picUrl = (p: Picture) => `/pics/${p.slug}.svg`;
@@ -104,10 +105,9 @@ export class QuestionBankService {
         });
         continue;
       }
-      // distractors: other pictures, same level first, never the same word
-      const others = PICTURES.filter((o) => o.german !== p.german);
-      const same = shuffle(others.filter((o) => o.level === level)).slice(0, 3);
-      const distractors = same.length === 3 ? same : [...same, ...sample(others.filter((o) => !same.includes(o)), 3 - same.length)];
+      // distractors: other pictures of this level (same article where possible), then any level
+      let distractors = pickDistractors(p, here);
+      if (distractors.length < 3) distractors = [...distractors, ...pickDistractors(p, PICTURES.filter((o) => !distractors.includes(o)), 3 - distractors.length)];
       const all = shuffle([p, ...distractors]);
       const persian = roll < 0.4 && (level === 'A1' || level === 'A2');
       out.push({
@@ -141,11 +141,8 @@ export class QuestionBankService {
     if (type === 'DE_FA' || type === 'FA_DE') {
       if (rows.length < 4) return out;
       for (const w of shuffle(rows)) {
-        // prefer distractors of the same kind (noun vs verb/adjective) so the answer can't be guessed from the form
-        const others = rows.filter((r) => r.id !== w.id && r.persian !== w.persian && r.german !== w.german);
-        const same = others.filter((r) => !!r.article === !!w.article);
-        const distractors = sample(same, 3);
-        if (distractors.length < 3) distractors.push(...sample(others.filter((r) => !distractors.includes(r)), 3 - distractors.length));
+        // wrong options of the same kind, article and length, never with the same meaning (see distractors.ts)
+        const distractors = pickDistractors(w, rows);
         if (distractors.length < 3) continue;
         const all = shuffle([w, ...distractors]);
         out.push({

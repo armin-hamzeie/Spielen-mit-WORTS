@@ -1,9 +1,8 @@
 import { Inject, Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { and, eq, inArray } from 'drizzle-orm';
-import { ALL_WORDS, CONTENT_VERSION } from './content';
+import { ALL_QUESTIONS, ALL_WORDS, CONTENT_VERSION } from './content';
 import { DB, Db } from './db';
 import { appMeta, LEVELS, questions, words } from './schema';
-import { SEED_QUESTIONS } from './seed-data';
 
 const KEY = 'content_version';
 
@@ -31,7 +30,7 @@ export class SeedService implements OnApplicationBootstrap {
           const res = await tx.insert(words).values(w.slice(i, i + 200)).onConflictDoNothing().returning({ id: words.id });
           addedWords += res.length;
         }
-        const q = SEED_QUESTIONS[level];
+        const q = ALL_QUESTIONS[level];
         if (!q.length) continue;
         const existing = await tx
           .select({ prompt: questions.prompt })
