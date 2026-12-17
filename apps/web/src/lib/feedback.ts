@@ -23,8 +23,15 @@ function tone(freq: number, start: number, dur: number, type: OscillatorType = '
 type Cue = 'correct' | 'wrong' | 'tick' | 'go' | 'win' | 'tap';
 const VIBRATE: Record<Cue, number | number[]> = { correct: 18, wrong: [40, 50, 40], tick: 8, go: 30, win: [30, 60, 30, 60, 60], tap: 8 };
 
+/** Vibrates only after the user has touched the page (Chrome blocks it before and logs an error). */
+export function buzz(pattern: number | number[]) {
+  if (typeof navigator === 'undefined' || !navigator.vibrate) return;
+  if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
+  navigator.vibrate(pattern);
+}
+
 export function cue(c: Cue) {
-  navigator.vibrate?.(VIBRATE[c]);
+  buzz(VIBRATE[c]);
   if (!soundOn()) return;
   try {
     ctx ??= new AudioContext();

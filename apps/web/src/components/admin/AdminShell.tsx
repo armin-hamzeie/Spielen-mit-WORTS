@@ -14,6 +14,7 @@ const TABS = [
   { href: '/admin/questions', label: 'سوال‌ها', editor: true },
   { href: '/admin/words', label: 'بانک لغت', editor: true },
   { href: '/admin/chats', label: 'چت‌ها', editor: false },
+  { href: '/admin/announcements', label: 'اطلاعیه‌ها', editor: false },
 ];
 
 /** Main admin may edit and delete; a content editor may only add. */

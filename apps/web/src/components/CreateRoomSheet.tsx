@@ -5,15 +5,17 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { api, errMsg } from '@/lib/api';
 import { fa } from '@/lib/fa';
-import { LEVELS, MODE_INFO, TYPE_LABEL, type GameMode, type Level, type QuestionType } from '@/lib/types';
+import { GAME_MODES, LEVELS, MODE_INFO, PER_QUESTION_MAX, PER_QUESTION_MIN, QUESTION_TYPES, TYPE_LABEL, type GameMode, type Level, type QuestionType, type RoomState } from '@/lib/types';
 import { FriendPicker, sendInvites } from './FriendPicker';
 import { ICheck, IGlobe, ILock } from './Icons';
 import { useAuth, useToast } from './providers';
 import { Segmented, Sheet, Spinner, Stepper } from './ui';
 
-const ALL_TYPES: QuestionType[] = ['VOCAB', 'GRAMMAR', 'ARTICLE', 'DE_FA', 'FA_DE'];
+const ALL_TYPES: QuestionType[] = [...QUESTION_TYPES];
+const PER_Q_PRESETS = [3, 5, 10, 15, 30, 60];
 
-export function CreateRoomSheet({ open, onClose }: { open: boolean; onClose: () => void }) {
+/** Create a room, or (with `edit`) change the settings of the host's room in the waiting room. */
+export function CreateRoomSheet({ open, onClose, edit }: { open: boolean; onClose: () => void; edit?: RoomState }) {
   const { me } = useAuth();
   const [name, setName] = useState('');
   const [level, setLevel] = useState<Level>('A1');
@@ -32,13 +34,44 @@ export function CreateRoomSheet({ open, onClose }: { open: boolean; onClose: () 
   const [prevOpen, setPrevOpen] = useState(false);
   if (open !== prevOpen) {
     setPrevOpen(open);
-    if (open && me) {
+    if (open && edit) {
+      setName(edit.name);
+      setLevel(edit.level);
+      setMode(edit.settings.mode);
+      setTypes(edit.settings.types?.length ? edit.settings.types : ALL_TYPES);
+      setCount(edit.settings.questionCount);
+      setMinutes(Math.max(1, Math.round(edit.settings.durationSec / 60)));
+      setPerQ(edit.settings.perQuestionSec ?? 15);
+      setPrivate(edit.isPrivate);
+      setMax(edit.settings.maxPlayers);
+    } else if (open && me) {
       setLevel(me.preferredLevel ?? 'A1');
       if (!name) setName(`اتاق ${me.displayName ?? ''}`.trim());
     }
   }
 
-  const toggleType = (t: QuestionType) => setTypes((s) => (s.includes(t) ? (s.length > 1 ? s.filter((x) => x !== t) : s) : [...s, t]));
+  // With everything selected, tapping a type means "only this one"; after that chips toggle.
+  const allOn = types.length === ALL_TYPES.length;
+  const toggleType = (t: QuestionType) =>
+    setTypes((s) => (s.length === ALL_TYPES.length ? [t] : s.includes(t) ? (s.length > 1 ? s.filter((x) => x !== t) : s) : ALL_TYPES.filter((x) => x === t || s.includes(x))));
+  const minPlayers = Math.max(2, edit?.players.length ?? 2);
+
+  async function save() {
+    if (!edit) return;
+    setBusy(true);
+    try {
+      await api(`/rooms/${edit.id}`, {
+        method: 'PATCH',
+        body: { name: name.trim(), level, isPrivate, settings: { mode, types, questionCount: count, durationSec: minutes * 60, perQuestionSec: perQ, maxPlayers } },
+      });
+      toast('تنظیمات اتاق ذخیره شد', 'success');
+      onClose();
+    } catch (e) {
+      toast(errMsg(e), 'error');
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function create() {
     setBusy(true);
@@ -61,11 +94,13 @@ export function CreateRoomSheet({ open, onClose }: { open: boolean; onClose: () 
   }
 
   const blitz = mode === 'ARTICLE_BLITZ';
+  const mix = mode === 'MIX';
   const nameOk = name.trim().length >= 2;
   const perQuestionHint = mode === 'SPEED_RACE' ? `کل بازی حدود ${fa(Math.ceil((count * perQ) / 60))} دقیقه` : `حدود ${fa(Math.floor((minutes * 60) / count))} ثانیه برای هر سؤال`;
   const summary = [
     level,
     MODE_INFO[mode].label,
+    ...(blitz || mix || allOn ? [] : [types.map((t) => TYPE_LABEL[t]).join('، ')]),
     `${fa(count)} سؤال`,
     mode === 'SPEED_RACE' ? `${fa(perQ)} ثانیه هر سؤال` : `${fa(minutes)} دقیقه`,
     isPrivate ? 'خصوصی' : 'عمومی',
@@ -75,7 +110,7 @@ export function CreateRoomSheet({ open, onClose }: { open: boolean; onClose: () 
     <Sheet
       open={open}
       onClose={onClose}
-      title="ساخت اتاق جدید"
+      title={edit ? 'تنظیمات اتاق' : 'ساخت اتاق جدید'}
       footer={
         <div className="space-y-2.5" data-create-footer>
           <div className="no-scrollbar -mx-1 flex gap-1.5 overflow-x-auto px-1" aria-label="خلاصه‌ی اتاق">
@@ -83,9 +118,15 @@ export function CreateRoomSheet({ open, onClose }: { open: boolean; onClose: () 
               <span key={i} className={clsx('shrink-0 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-bold text-slate-600', i === 0 && 'de')}>{t}</span>
             ))}
           </div>
-          <button className="btn-primary w-full text-lg" disabled={busy || !nameOk} onClick={create} data-create-room>
-            {busy ? <Spinner /> : invite.length ? `ساخت اتاق و دعوت ${fa(invite.length)} دوست` : 'ساخت اتاق'}
-          </button>
+          {edit ? (
+            <button className="btn-primary w-full text-lg" disabled={busy || !nameOk} onClick={save} data-save-room>
+              {busy ? <Spinner /> : 'ذخیره تنظیمات'}
+            </button>
+          ) : (
+            <button className="btn-primary w-full text-lg" disabled={busy || !nameOk} onClick={create} data-create-room>
+              {busy ? <Spinner /> : invite.length ? `ساخت اتاق و دعوت ${fa(invite.length)} دوست` : 'ساخت اتاق'}
+            </button>
+          )}
         </div>
       }
     >
@@ -100,7 +141,7 @@ export function CreateRoomSheet({ open, onClose }: { open: boolean; onClose: () 
 
         <Field label="حالت بازی">
           <div className="grid gap-2" role="radiogroup" aria-label="حالت بازی">
-            {(Object.keys(MODE_INFO) as GameMode[]).map((m) => (
+            {GAME_MODES.map((m) => (
               <motion.button
                 key={m}
                 type="button"
@@ -123,19 +164,31 @@ export function CreateRoomSheet({ open, onClose }: { open: boolean; onClose: () 
           </div>
         </Field>
 
-        <Field label="نوع سؤال‌ها" hint={blitz ? undefined : `${fa(types.length)} از ${fa(ALL_TYPES.length)} انتخاب شده`}>
+        <Field label="نوع سؤال‌ها" hint={blitz || mix ? undefined : allOn ? 'همه نوع‌ها' : `فقط ${fa(types.length)} نوع`}>
           {blitz ? (
             <p className="rounded-2xl bg-brand-50 px-4 py-3 text-sm text-brand-800">در بلیتس آرتیکل فقط سؤال‌های <span className="de font-bold">der / die / das</span> می‌آید.</p>
+          ) : mix ? (
+            <p className="rounded-2xl bg-brand-50 px-4 py-3 text-sm leading-6 text-brand-800">🎲 در حالت ترکیبی همه نوع سؤال‌ها (لغت، گرامر، آرتیکل، ترجمه و تصویری) کاملاً تصادفی می‌آیند.</p>
           ) : (
             <>
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap gap-2" data-type-chips>
+                <button
+                  type="button"
+                  aria-pressed={allOn}
+                  onClick={() => setTypes(ALL_TYPES)}
+                  className={clsx('flex items-center gap-1 rounded-full border-2 px-3 py-1.5 text-sm font-bold transition-colors', allOn ? 'border-accent-500 bg-accent-500 text-white' : 'border-slate-200 text-slate-500')}
+                >
+                  {allOn && <ICheck size={14} strokeWidth={3} />}
+                  همه
+                </button>
                 {ALL_TYPES.map((t) => {
-                  const on = types.includes(t);
+                  const on = !allOn && types.includes(t);
                   return (
                     <button
                       key={t}
                       type="button"
                       aria-pressed={on}
+                      data-type={t}
                       onClick={() => toggleType(t)}
                       className={clsx('flex items-center gap-1 rounded-full border-2 px-3 py-1.5 text-sm font-bold transition-colors', on ? 'border-brand-500 bg-brand-500 text-white' : 'border-slate-200 text-slate-500')}
                     >
@@ -145,7 +198,7 @@ export function CreateRoomSheet({ open, onClose }: { open: boolean; onClose: () 
                   );
                 })}
               </div>
-              <p className="mt-2 text-xs text-slate-400">حداقل یک نوع باید انتخاب بماند.</p>
+              <p className="mt-2 text-xs leading-5 text-slate-400">{allOn ? 'روی یک نوع بزن تا فقط همان بیاید.' : 'فقط نوع‌های رنگی می‌آیند؛ برای افزودن، بقیه را هم بزن.'}</p>
             </>
           )}
         </Field>
@@ -156,16 +209,25 @@ export function CreateRoomSheet({ open, onClose }: { open: boolean; onClose: () 
               <Stepper value={count} onChange={setCount} min={5} max={30} />
             </Row>
             {mode === 'SPEED_RACE' ? (
-              <Row label="زمان هر سؤال" hint={perQuestionHint}>
-                <Stepper value={perQ} onChange={setPerQ} min={8} max={40} step={1} format={(v) => `${fa(v)} ث`} />
-              </Row>
+              <div className="py-3">
+                <Row label="زمان هر سؤال" hint={perQuestionHint}>
+                  <Stepper value={perQ} onChange={setPerQ} min={PER_QUESTION_MIN} max={PER_QUESTION_MAX} step={1} format={(v) => `${fa(v)} ث`} />
+                </Row>
+                <div className="flex flex-wrap gap-1.5" data-perq-presets>
+                  {PER_Q_PRESETS.map((v) => (
+                    <button key={v} type="button" onClick={() => setPerQ(v)} className={clsx('rounded-full px-3 py-1 text-xs font-bold transition-colors', perQ === v ? 'bg-brand-500 text-white' : 'bg-white text-slate-500 ring-1 ring-slate-200')}>
+                      {fa(v)} ثانیه
+                    </button>
+                  ))}
+                </div>
+              </div>
             ) : (
               <Row label="زمان کل" hint={perQuestionHint}>
                 <Stepper value={minutes} onChange={setMinutes} min={1} max={15} format={(v) => `${fa(v)} دقیقه`} />
               </Row>
             )}
             <Row label="حداکثر بازیکن" hint={`تو و ${fa(maxPlayers - 1)} نفر دیگر`}>
-              <Stepper value={maxPlayers} onChange={setMax} min={2} max={5} />
+              <Stepper value={maxPlayers} onChange={setMax} min={minPlayers} max={5} />
             </Row>
           </div>
         </Field>
@@ -194,9 +256,11 @@ export function CreateRoomSheet({ open, onClose }: { open: boolean; onClose: () 
           </div>
         </Field>
 
-        <Field label={invite.length ? `دعوت از دوستان (${fa(invite.length)})` : 'دعوت از دوستان'} hint="اختیاری">
-          <FriendPicker value={invite} onChange={setInvite} max={maxPlayers - 1} />
-        </Field>
+        {!edit && (
+          <Field label={invite.length ? `دعوت از دوستان (${fa(invite.length)})` : 'دعوت از دوستان'} hint="اختیاری">
+            <FriendPicker value={invite} onChange={setInvite} max={maxPlayers - 1} />
+          </Field>
+        )}
       </div>
     </Sheet>
   );

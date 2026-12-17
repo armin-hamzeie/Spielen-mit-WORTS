@@ -1,10 +1,10 @@
 'use client';
 import { AnimatePresence, motion } from 'motion/react';
 import { useParams, useRouter } from 'next/navigation';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Avatar } from '@/components/Avatar';
 import { QuestionCounter, QuestionView } from '@/components/game/QuestionView';
-import { ResultsView } from '@/components/game/ResultsView';
+import { ResultsView, type ResultsTab } from '@/components/game/ResultsView';
 import { Countdown, ProgressDots, RingTimer, RivalsStrip, TimerPill, useServerNow } from '@/components/game/parts';
 import { WaitingLobby } from '@/components/game/WaitingLobby';
 import { RoomChatButton } from '@/components/chat/RoomChat';
@@ -26,12 +26,40 @@ export default function RoomPage() {
   const [starting, setStarting] = useState(false);
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [rematchBusy, setRematchBusy] = useState(false);
+  const [confirmClose, setConfirmClose] = useState(false);
+  const [tab, setTabState] = useState<ResultsTab>('results');
+  /** the room went back to the waiting room while this player was still reading the results/review */
+  const [lingering, setLingering] = useState(false);
   const now = useServerNow(200);
 
   const leave = useCallback(async () => {
     await emitAck('room:leave', { roomId: id }).catch(() => undefined);
     router.replace('/');
   }, [id, router]);
+
+  // the review is a step "inside" the results: the phone's back button returns to the results
+  const setTab = useCallback((t: ResultsTab) => {
+    if (t === 'review') history.pushState({ frageReview: true }, '');
+    else if (history.state?.frageReview) return history.back();
+    setTabState(t);
+  }, []);
+  useEffect(() => {
+    const onPop = () => setTabState('results');
+    addEventListener('popstate', onPop);
+    return () => removeEventListener('popstate', onPop);
+  }, []);
+
+  // Someone pressed «یک دست دیگر»: everybody is back in the waiting room, except a player who is
+  // in the middle of the review keeps reading it (with a banner to go to the waiting room).
+  const status = g.room?.status ?? null;
+  const [prevStatus, setPrevStatus] = useState(status);
+  if (status !== prevStatus) {
+    setPrevStatus(status);
+    if (prevStatus === 'FINISHED' && status === 'WAITING') setLingering(tab === 'review' && !rematchBusy);
+    if (status === 'PLAYING') setLingering(false);
+  }
+  const isHost = g.room?.hostId === me?.id;
+  const askLeave = () => (isHost && g.room?.kind === 'MULTI' ? setConfirmClose(true) : leave());
 
   async function start() {
     setStarting(true);
@@ -47,22 +75,21 @@ export default function RoomPage() {
   async function rematch() {
     setRematchBusy(true);
     try {
-      const r = await emitAck<RoomState>('room:rematch', { roomId: id });
-      router.push(`/room/${r.id}`);
+      await emitAck('room:rematch', { roomId: id });
+      setLingering(false);
+      if (history.state?.frageReview) history.back();
+      setTabState('results');
     } catch (e) {
       toast(errMsg(e), 'error');
+    } finally {
       setRematchBusy(false);
     }
   }
 
-  async function joinRematch() {
-    if (!g.rematch) return;
-    try {
-      await emitAck('room:join', { roomId: g.rematch.roomId, code: g.rematch.code ?? undefined });
-      router.push(`/room/${g.rematch.roomId}`);
-    } catch (e) {
-      toast(errMsg(e), 'error');
-    }
+  function backToLobby() {
+    setLingering(false);
+    if (history.state?.frageReview) history.back();
+    setTabState('results');
   }
 
   async function kick(userId: string) {
@@ -99,12 +126,38 @@ export default function RoomPage() {
   const inCountdown = room.status === 'PLAYING' && room.startAt && now < room.startAt;
 
   // ───── finished ─────
-  if (room.status === 'FINISHED' && g.results) {
+  const multi = room.kind === 'MULTI';
+  const closeSheet = (
+    <Sheet open={confirmClose} onClose={() => setConfirmClose(false)} title="از اتاق خارج می‌شوی؟">
+      <p className="text-center text-sm leading-7 text-slate-500">تو سازنده این اتاق هستی. با خروج تو اتاق بسته می‌شود و بقیه بازیکن‌ها هم از اتاق بیرون می‌روند.</p>
+      <div className="mt-5 grid grid-cols-2 gap-3">
+        <button className="btn bg-rose-500 text-white" onClick={leave} data-confirm-close>خروج و بستن اتاق</button>
+        <button className="btn bg-slate-100 text-slate-700" onClick={() => setConfirmClose(false)}>ماندن</button>
+      </div>
+    </Sheet>
+  );
+
+  if (g.results && (room.status === 'FINISHED' || g.closed || (room.status === 'WAITING' && lingering))) {
     return (
       <Screen>
-        <Header title={room.kind === 'DAILY' ? 'نتیجه چالش روزانه' : 'جدول نتایج'} back="/" right={room.kind === 'MULTI' ? <RoomChatButton roomId={room.id} meId={me.id} title={room.name} /> : undefined} />
-        <ResultsView room={room} results={g.results} meId={me.id} onRematch={room.kind === 'MULTI' ? rematch : undefined} rematchBusy={rematchBusy} />
-        <RematchBanner rematch={g.rematch} hostSelf={g.rematch?.by.id === me.id} onJoin={joinRematch} />
+        <Header
+          title={tab === 'review' ? 'بررسی هوشمند' : room.kind === 'DAILY' ? 'نتیجه چالش روزانه' : 'جدول نتایج'}
+          back={tab === 'review' ? () => setTab('results') : '/'}
+          right={multi && !g.closed ? <RoomChatButton roomId={room.id} meId={me.id} title={room.name} /> : undefined}
+        />
+        <ResultsView
+          room={room}
+          results={g.results}
+          meId={me.id}
+          tab={tab}
+          onTab={setTab}
+          onRematch={multi && room.players.some((p) => p.id === me.id) ? rematch : undefined}
+          rematchBusy={rematchBusy}
+          onLeave={multi ? askLeave : undefined}
+          note={g.closed}
+        />
+        <RematchBanner show={room.status === 'WAITING' && lingering} by={g.rematch?.by.id === me.id ? null : g.rematch?.by.displayName ?? null} onGo={backToLobby} />
+        {closeSheet}
       </Screen>
     );
   }
@@ -119,11 +172,19 @@ export default function RoomPage() {
           right={
             <div className="flex items-center gap-2">
               {room.kind === 'MULTI' && <RoomChatButton roomId={room.id} meId={me.id} title={room.name} />}
-              <button onClick={leave} className="rounded-full glass px-3 py-1.5 text-sm font-bold">خروج</button>
+              <button onClick={askLeave} className="rounded-full glass px-3 py-1.5 text-sm font-bold" data-room-exit>خروج</button>
             </div>
           }
         />
+        <AnimatePresence>
+          {g.rematch && g.rematch.by.id !== me.id && (
+            <motion.p initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} className="mx-5 mb-3 rounded-2xl bg-emerald-500/90 px-4 py-2 text-center text-sm font-bold" data-rematch-note>
+              🔁 {g.rematch.by.displayName} یک دست دیگر خواست؛ {room.hostId === me.id ? 'هر وقت آماده بودید شروع کن' : 'منتظر شروع میزبان'}
+            </motion.p>
+          )}
+        </AnimatePresence>
         <WaitingLobby room={room} meId={me.id} code={g.code} isAdmin={me.isAdmin} onStart={start} starting={starting} onKick={me.isAdmin ? kick : undefined} />
+        {closeSheet}
       </Screen>
     );
   }
@@ -265,15 +326,15 @@ function SpeedReveal({ room, reveal, meId }: { room: RoomState; reveal: NonNulla
   );
 }
 
-function RematchBanner({ rematch, hostSelf, onJoin }: { rematch: ReturnType<typeof useRoom>['rematch']; hostSelf: boolean; onJoin: () => void }) {
+function RematchBanner({ show, by, onGo }: { show: boolean; by: string | null; onGo: () => void }) {
   return (
     <AnimatePresence>
-      {rematch && !hostSelf && (
-        <motion.div initial={{ y: 120 }} animate={{ y: 0 }} exit={{ y: 120 }} transition={{ type: 'spring', stiffness: 300, damping: 28 }} className="fixed inset-x-0 bottom-0 z-40 mx-auto max-w-md px-4 safe-bottom">
+      {show && (
+        <motion.div initial={{ y: 120 }} animate={{ y: 0 }} exit={{ y: 120 }} transition={{ type: 'spring', stiffness: 300, damping: 28 }} className="fixed inset-x-0 bottom-0 z-40 mx-auto max-w-md px-4 safe-bottom" data-rematch-banner>
           <div className="flex items-center gap-3 rounded-3xl bg-white p-4 text-slate-800 shadow-card">
             <span className="text-3xl">🔁</span>
-            <p className="flex-1 text-sm font-bold">{rematch.by.displayName} یک دست دیگر ساخت!</p>
-            <button onClick={onJoin} className="btn-primary px-4 py-2.5 text-sm">بزن بریم</button>
+            <p className="flex-1 text-sm font-bold">{by ? `${by} یک دست دیگر خواست!` : 'دست بعدی آماده است!'}</p>
+            <button onClick={onGo} className="btn-primary px-4 py-2.5 text-sm">برو به اتاق</button>
           </div>
         </motion.div>
       )}

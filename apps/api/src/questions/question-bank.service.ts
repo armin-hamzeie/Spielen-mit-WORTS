@@ -1,8 +1,12 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { and, eq, inArray } from 'drizzle-orm';
 import { DB, Db } from '../db/db';
-import { ARTICLES, Level, LEVELS, QuestionSnapshot, QuestionType, questions, RoomSettings, words, Word } from '../db/schema';
+import { ARTICLES, Level, LEVELS, QUESTION_TYPES, QuestionSnapshot, QuestionType, questions, RoomSettings, words, Word } from '../db/schema';
 import { sample, shuffle } from '../common/util';
+import { Picture, PICTURES } from './pictures';
+
+const picUrl = (p: Picture) => `/pics/${p.slug}.svg`;
+const picName = (p: Picture) => `${p.article} ${p.german}`;
 
 const withArticle = (w: Word) => (w.article ? `${w.article} ${w.german}` : w.german);
 
@@ -21,8 +25,15 @@ export class QuestionBankService {
     return [level, ...LEVELS.slice(0, i).reverse()];
   }
 
+  /** Question types a room really draws from: Blitz is article-only, Mix uses every type. */
+  static typesFor(settings: Pick<RoomSettings, 'mode' | 'types'>): QuestionType[] {
+    if (settings.mode === 'ARTICLE_BLITZ') return ['ARTICLE'];
+    if (settings.mode === 'MIX') return [...QUESTION_TYPES];
+    return settings.types.length ? settings.types : [...QUESTION_TYPES];
+  }
+
   async build(level: Level, settings: RoomSettings): Promise<QuestionSnapshot[]> {
-    const types: QuestionType[] = settings.mode === 'ARTICLE_BLITZ' ? ['ARTICLE'] : settings.types;
+    const types = QuestionBankService.typesFor(settings);
     const count = settings.questionCount;
     const levels = this.levelsFor(level);
 
@@ -44,32 +55,72 @@ export class QuestionBankService {
             options: q.options,
             correctIndex: q.correctIndex,
             explanation: q.explanation,
+            ...(q.image ? { image: q.image } : {}),
           });
         }
-        pool.push(...this.generate(t, wordRows));
+        pool.push(...(t === 'PICTURE' ? this.pictures(lv) : this.generate(t, wordRows)));
         pools.set(t, pool);
       }
     }
 
-    // Round-robin across the chosen types so a 10-question game gets a fair mix.
+    // Only the chosen types ever appear. Classic: round-robin for a fair mix; Mix: a random type for every question.
     const used = new Set<string>();
     const result: QuestionSnapshot[] = [];
-    const order = shuffle(types);
+    const order = shuffle(types.filter((t) => pools.get(t)?.length));
+    const baseKey = (k: string) => k.replace(/:(DE_FA|FA_DE|ARTICLE)$/, '');
     let guard = 0;
-    while (result.length < count && guard++ < count * types.length * 4) {
-      const t = order[result.length % order.length];
+    while (result.length < count && order.length && guard++ < count * types.length * 4) {
+      const t = settings.mode === 'MIX' ? order[Math.floor(Math.random() * order.length)] : order[result.length % order.length];
       const pool = pools.get(t) ?? [];
-      const next = pool.find((q) => !used.has(q.key.replace(/:(DE_FA|FA_DE|ARTICLE)$/, '')));
+      const next = pool.find((q) => !used.has(baseKey(q.key)));
       if (!next) {
         // this type ran dry: drop it from the rotation
         order.splice(order.indexOf(t), 1);
-        if (!order.length) break;
         continue;
       }
-      used.add(next.key.replace(/:(DE_FA|FA_DE|ARTICLE)$/, ''));
+      used.add(baseKey(next.key));
       result.push(next);
     }
-    return shuffle(result);
+    return settings.mode === 'MIX' ? result : shuffle(result);
+  }
+
+  /** PICTURE questions from the built-in picture set: "what is this?" or "which article?". */
+  private pictures(level: Level): QuestionSnapshot[] {
+    const here = PICTURES.filter((p) => p.level === level);
+    const out: QuestionSnapshot[] = [];
+    for (const p of shuffle(here)) {
+      const explanation = `${picName(p)} = ${p.persian}`;
+      const roll = Math.random();
+      if (roll < 0.25) {
+        out.push({
+          key: `p:${p.slug}`,
+          type: 'PICTURE',
+          image: picUrl(p),
+          prompt: 'der, die oder das?',
+          options: [...ARTICLES],
+          correctIndex: ARTICLES.indexOf(p.article),
+          explanation,
+          noun: p.german,
+        });
+        continue;
+      }
+      // distractors: other pictures, same level first, never the same word
+      const others = PICTURES.filter((o) => o.german !== p.german);
+      const same = shuffle(others.filter((o) => o.level === level)).slice(0, 3);
+      const distractors = same.length === 3 ? same : [...same, ...sample(others.filter((o) => !same.includes(o)), 3 - same.length)];
+      const all = shuffle([p, ...distractors]);
+      const persian = roll < 0.4 && (level === 'A1' || level === 'A2');
+      out.push({
+        key: `p:${p.slug}`,
+        type: 'PICTURE',
+        image: picUrl(p),
+        prompt: persian ? 'این تصویر چیست؟' : 'Was ist das?',
+        options: all.map((o) => (persian ? o.persian : picName(o))),
+        correctIndex: all.indexOf(p),
+        explanation,
+      });
+    }
+    return out;
   }
 
   private generate(type: QuestionType, rows: Word[]): QuestionSnapshot[] {
@@ -118,7 +169,8 @@ export class QuestionBankService {
       .from(words)
       .where(eq(words.active, true));
     const res: Record<string, Record<string, number>> = {};
-    for (const lv of LEVELS) res[lv] = { VOCAB: 0, GRAMMAR: 0, ARTICLE: 0, DE_FA: 0, FA_DE: 0 };
+    for (const lv of LEVELS) res[lv] = { VOCAB: 0, GRAMMAR: 0, ARTICLE: 0, DE_FA: 0, FA_DE: 0, PICTURE: 0 };
+    for (const p of PICTURES) res[p.level].PICTURE++;
     for (const r of q) res[r.level][r.type]++;
     for (const r of w) {
       res[r.level].DE_FA++;

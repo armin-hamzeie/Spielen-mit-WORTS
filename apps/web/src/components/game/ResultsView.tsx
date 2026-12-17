@@ -12,8 +12,34 @@ import { Podium } from '../Podium';
 import { ReviewView } from '../ReviewView';
 import { Segmented, Spinner } from '../ui';
 
-export function ResultsView({ room, results, meId, onRematch, rematchBusy }: { room: RoomState; results: PlayerResult[]; meId: string; onRematch?: () => void; rematchBusy?: boolean }) {
-  const [tab, setTab] = useState<'results' | 'review'>('results');
+export type ResultsTab = 'results' | 'review';
+
+export function ResultsView({
+  room,
+  results,
+  meId,
+  tab,
+  onTab,
+  onRematch,
+  rematchBusy,
+  onLeave,
+  note,
+}: {
+  room: RoomState;
+  results: PlayerResult[];
+  meId: string;
+  tab: ResultsTab;
+  onTab: (t: ResultsTab) => void;
+  onRematch?: () => void;
+  rematchBusy?: boolean;
+  /** multiplayer: leave the room (the host closes it) */
+  onLeave?: () => void;
+  /** shown instead of «یک دست دیگر» when the room is gone */
+  note?: string | null;
+}) {
+  const setTab = onTab;
+  // the review belongs to the round these results are from (the room may already be on the next one)
+  const [gameId] = useState(room.gameId ?? room.id);
   const [review, setReview] = useState<{ review: Review | null; aiAvailable: boolean } | null>(null);
   const router = useRouter();
   const mine = results.find((r) => r.user.id === meId);
@@ -34,8 +60,8 @@ export function ResultsView({ room, results, meId, onRematch, rematchBusy }: { r
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
-    if (tab === 'review' && !review) api<{ review: Review | null; aiAvailable: boolean }>(`/history/${room.id}`).then(setReview).catch(() => setReview({ review: null, aiAvailable: false }));
-  }, [tab, review, room.id]);
+    if (tab === 'review' && !review) api<{ review: Review | null; aiAvailable: boolean }>(`/history/${gameId}`).then(setReview).catch(() => setReview({ review: null, aiAvailable: false }));
+  }, [tab, review, gameId]);
 
   const entries = results.map((r) => ({
     id: r.user.id,
@@ -80,18 +106,29 @@ export function ResultsView({ room, results, meId, onRematch, rematchBusy }: { r
             </motion.div>
           )}
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 1.4 }} className="mt-auto grid gap-2.5 px-5 pt-6">
-            {room.kind === 'MULTI' && onRematch && (
-              <button onClick={onRematch} disabled={rematchBusy} className="btn-primary w-full py-4 text-lg">
-                {rematchBusy ? <Spinner /> : 'یک دست دیگر! 🔁'}
-              </button>
+            {note ? (
+              <p className="rounded-2xl bg-white/15 px-4 py-3 text-center text-sm font-bold" data-room-closed-note>{note}</p>
+            ) : (
+              room.kind === 'MULTI' &&
+              onRematch && (
+                <button onClick={onRematch} disabled={rematchBusy} className="btn-primary w-full py-4 text-lg" data-rematch>
+                  {rematchBusy ? <Spinner /> : 'یک دست دیگر! 🔁'}
+                </button>
+              )
             )}
             <div className="grid grid-cols-2 gap-2.5">
-              <button onClick={() => setTab('review')} className="btn-white">
+              <button onClick={() => setTab('review')} className="btn-white" data-open-review>
                 بررسی اشتباه‌ها
               </button>
-              <button onClick={() => router.push('/')} className="btn-ghost">
-                بازگشت به خانه
-              </button>
+              {onLeave && !note ? (
+                <button onClick={onLeave} className="btn-ghost" data-leave-room>
+                  خروج از اتاق
+                </button>
+              ) : (
+                <button onClick={() => router.push('/')} className="btn-ghost">
+                  بازگشت به خانه
+                </button>
+              )}
             </div>
           </motion.div>
         </>

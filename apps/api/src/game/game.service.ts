@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, Logger, NotFoundException, OnApplicationBootstrap } from '@nestjs/common';
-import { eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import type Redis from 'ioredis';
 import { randomInt } from 'node:crypto';
 import { REDIS } from '../common/redis';
@@ -8,6 +8,7 @@ import { AnswerRecord, Level, QuestionSnapshot, RoomSettings, rooms, User } from
 import { QuestionBankService } from '../questions/question-bank.service';
 import { toPublic } from '../auth/users.service';
 import { ChatService } from '../social/chat.service';
+import { PushService } from '../social/push.service';
 import { PresenceService } from './presence.service';
 import { RealtimeService } from './realtime.service';
 import { ResultsService } from './results.service';
@@ -15,6 +16,16 @@ import { COUNTDOWN_MS, FEEDBACK_MS, GRACE_MS, LivePlayer, LiveRoom, PlayerResult
 
 const IDLE_ROOM_MS = 30 * 60 * 1000;
 const FINISHED_KEEP_SEC = 15 * 60;
+/** speed race: points for the first correct answer of a question (nobody else scores on it) */
+const SPEED_POINTS = 100;
+const LOBBY_ORDER: Record<string, number> = { WAITING: 0, FINISHED: 1, PLAYING: 2, COUNTDOWN: 2, CLOSED: 3 };
+
+export interface RoomPatch {
+  name?: string;
+  level?: Level;
+  isPrivate?: boolean;
+  settings?: Partial<RoomSettings>;
+}
 
 export interface CreateRoomInput {
   name: string;
@@ -37,7 +48,19 @@ export class GameService implements OnApplicationBootstrap {
     private readonly presence: PresenceService,
     private readonly results: ResultsService,
     private readonly chat: ChatService,
+    private readonly push: PushService,
   ) {}
+
+  /** Push notification for room members who are not in the app right now. */
+  private async pushOffline(room: LiveRoom, exceptId: string | null, title: string, body: string) {
+    const ids = room.players.filter((p) => !p.left && p.id !== exceptId).map((p) => p.id);
+    if (!ids.length) return;
+    const online = await this.presence.onlineSet(ids);
+    this.push.send(
+      ids.filter((id) => !online.has(id)),
+      { title, body, url: `/room/${room.id}`, tag: `room-${room.id}` },
+    );
+  }
 
   // ───────────────────────── infrastructure ─────────────────────────
 
@@ -90,7 +113,7 @@ export class GameService implements OnApplicationBootstrap {
     const ids = await this.redis.smembers('rooms:live');
     for (const id of ids) {
       const room = await this.get(id);
-      if (room?.status === 'WAITING' && Date.now() - room.lastActivity > IDLE_ROOM_MS) {
+      if ((room?.status === 'WAITING' || room?.status === 'FINISHED') && room.kind === 'MULTI' && Date.now() - room.lastActivity > IDLE_ROOM_MS) {
         await this.withLock(id, () => this.closeInternal(id, 'IDLE'));
       }
     }
@@ -141,6 +164,7 @@ export class GameService implements OnApplicationBootstrap {
       hostId: room.hostId,
       status: room.status,
       kind: room.kind,
+      gameId: room.gameId ?? room.id,
       settings: room.settings,
       startAt: room.startAt ?? null,
       endsAt: room.endsAt ?? null,
@@ -168,8 +192,8 @@ export class GameService implements OnApplicationBootstrap {
     return raws
       .filter((r): r is string => !!r)
       .map((r) => JSON.parse(r) as LiveRoom)
-      .filter((r) => r.kind === 'MULTI' && r.status !== 'CLOSED' && r.status !== 'FINISHED')
-      .sort((a, b) => (a.status === b.status ? b.createdAt - a.createdAt : a.status === 'WAITING' ? -1 : 1))
+      .filter((r) => r.kind === 'MULTI' && r.status !== 'CLOSED')
+      .sort((a, b) => (a.status === b.status ? b.createdAt - a.createdAt : LOBBY_ORDER[a.status] - LOBBY_ORDER[b.status]))
       .map((r) => ({
         id: r.id,
         name: r.name,
@@ -177,6 +201,7 @@ export class GameService implements OnApplicationBootstrap {
         isPrivate: r.isPrivate,
         status: r.status,
         mode: r.settings.mode,
+        types: QuestionBankService.typesFor(r.settings),
         questionCount: r.settings.questionCount,
         durationSec: r.settings.durationSec,
         maxPlayers: r.settings.maxPlayers,
@@ -208,7 +233,7 @@ export class GameService implements OnApplicationBootstrap {
   private publicQuestion(qs: QuestionSnapshot[], i: number): PublicQuestion | null {
     const q = qs[i];
     if (!q) return null;
-    return { index: i, total: qs.length, type: q.type, prompt: q.prompt, options: q.options };
+    return { index: i, total: qs.length, type: q.type, prompt: q.prompt, options: q.options, image: q.image ?? null };
   }
 
   // ───────────────────────── lifecycle ─────────────────────────
@@ -221,11 +246,11 @@ export class GameService implements OnApplicationBootstrap {
     const current = await this.currentRoomOf(userId);
     if (!current || current === exceptRoomId) return;
     const room = await this.get(current);
-    if (!room || room.status === 'FINISHED' || room.status === 'CLOSED') {
+    if (!room || room.status === 'CLOSED' || (room.status === 'FINISHED' && room.kind !== 'MULTI')) {
       await this.redis.del(`userroom:${userId}`);
       return;
     }
-    if (room.status === 'WAITING') {
+    if (room.status === 'WAITING' || room.status === 'FINISHED') {
       await this.leave(userId, current);
       return;
     }
@@ -247,6 +272,7 @@ export class GameService implements OnApplicationBootstrap {
     if (input.settings.mode === 'SPEED_RACE') {
       input.settings.durationSec = input.settings.questionCount * (input.settings.perQuestionSec ?? 15);
     }
+    input.settings.types = QuestionBankService.typesFor(input.settings);
     const [row] = await this.db
       .insert(rooms)
       .values({ name: input.name, level: input.level, isPrivate: input.isPrivate, hostId: user.id, settings: input.settings, kind: 'MULTI' })
@@ -266,6 +292,7 @@ export class GameService implements OnApplicationBootstrap {
       createdAt: Date.now(),
       lastActivity: Date.now(),
       kind: 'MULTI',
+      gameId: row.id,
     };
     await this.save(room);
     await this.redis.multi().sadd('rooms:live', room.id).set(`userroom:${user.id}`, room.id).exec();
@@ -299,14 +326,29 @@ export class GameService implements OnApplicationBootstrap {
       let spectator = false;
 
       if (me) {
+        let dirty = false;
         if (me.left && room.status === 'PLAYING') {
           me.left = false;
+          dirty = true;
+        }
+        // name/avatar may have changed since joining (e.g. picked right after sign-up)
+        const fresh = this.player(user);
+        if (me.avatar !== fresh.avatar || me.displayName !== fresh.displayName) {
+          me.avatar = fresh.avatar;
+          me.displayName = fresh.displayName;
+          dirty = true;
+        }
+        if (dirty) {
           await this.save(room);
+          this.lobbyChanged();
         }
       } else if (await this.redis.sismember(`room:${roomId}:kicked`, user.id)) {
         throw new ForbiddenException({ message: 'شما از این اتاق اخراج شده‌اید', code: 'KICKED' });
       } else if (room.status !== 'WAITING' || room.kind !== 'MULTI') {
-        if (!opts.isAdmin) throw new ConflictException({ message: 'بازی این اتاق شروع شده است', code: 'STARTED' });
+        if (!opts.isAdmin) {
+          if (room.status === 'FINISHED') throw new ConflictException({ message: 'این اتاق بین دو دست است؛ کمی بعد دوباره امتحان کن', code: 'BETWEEN_ROUNDS' });
+          throw new ConflictException({ message: 'بازی این اتاق شروع شده است', code: 'STARTED' });
+        }
         spectator = true;
       } else {
         const invited = room.isPrivate && (await this.redis.sismember(`room:${roomId}:invited`, user.id));
@@ -362,7 +404,9 @@ export class GameService implements OnApplicationBootstrap {
       const idx = room.players.findIndex((p) => p.id === userId);
       if (idx < 0) return { ok: true };
 
-      if (room.status === 'WAITING') {
+      if (room.status === 'WAITING' || room.status === 'FINISHED') {
+        // the host leaving closes the room: everybody is released to join or create another one
+        if (room.hostId === userId && room.kind === 'MULTI') return this.closeInternal(roomId, 'HOST_LEFT');
         room.players.splice(idx, 1);
         if (!room.players.length) return this.closeInternal(roomId, 'EMPTY');
         if (room.hostId === userId) room.hostId = room.players[0].id;
@@ -370,6 +414,8 @@ export class GameService implements OnApplicationBootstrap {
         await this.broadcastRoom(room);
       } else if (room.status === 'PLAYING' || room.status === 'COUNTDOWN') {
         room.players[idx].left = true;
+        // mid-round the game goes on for the others; the room closes once the results are out
+        if (room.hostId === userId && room.kind === 'MULTI') room.hostLeft = true;
         await this.save(room);
         await this.broadcastRoom(room);
         await this.maybeFinishEarly(room);
@@ -413,7 +459,7 @@ export class GameService implements OnApplicationBootstrap {
     for (const p of room.players) m.hset(`room:${room.id}:prog`, p.id, JSON.stringify({ idx: 0, shownAt: room.startAt, answers: [] } satisfies Progress));
     await m.exec();
     await this.save(room);
-    await this.db.update(rooms).set({ status: 'PLAYING', startedAt: new Date(room.startAt), questions: qs, settings: room.settings }).where(eq(rooms.id, room.id));
+    await this.db.update(rooms).set({ status: 'PLAYING', startedAt: new Date(room.startAt), questions: qs, settings: room.settings }).where(eq(rooms.id, room.gameId ?? room.id));
 
     this.rt.toRoom(room.id, 'game:start', {
       startAt: room.startAt,
@@ -425,6 +471,7 @@ export class GameService implements OnApplicationBootstrap {
     });
     await this.broadcastRoom(room);
     this.lobbyChanged();
+    if (room.kind === 'MULTI') await this.pushOffline(room, room.hostId, 'بازی شروع شد! 🎮', `اتاق «${room.name}»؛ زود برگرد تا سؤال‌ها را از دست ندهی`);
     if (room.settings.mode === 'SPEED_RACE') {
       this.schedule(room.id, room.qEndsAt!, () => this.withLock(room.id, () => this.speedAdvance(room.id, 0)));
     } else {
@@ -470,36 +517,36 @@ export class GameService implements OnApplicationBootstrap {
     });
   }
 
-  // ── speed race: everyone on the same question, first correct answer earns a bonus ──
+  // ── speed race: everyone on the same question; only the first correct answer scores and closes the question ──
 
   private async speedAnswer(room: LiveRoom, qs: QuestionSnapshot[], p: Progress, userId: string, index: number, choice: number, now: number) {
     const idx = room.currentIdx ?? 0;
     const q = qs[idx];
     if (index !== idx || p.answers.some((a) => a.key === q.key)) return { stale: true, next: null };
+    // answers are only taken while the question is open on everybody's screen (small grace for the network)
+    if (now < (room.qStartAt ?? 0) - 250) return { stale: true, next: null };
     if (now > (room.qEndsAt ?? 0) + 300) throw new ConflictException({ message: 'زمان این سوال تمام شد', code: 'TIME_UP' });
+    const all = await this.allProgress(room.id);
+    // somebody already got it: the question is closed (we are inside the room lock, so arrival order decides)
+    const winner = Object.entries(all).find(([, o]) => o.answers.some((a) => a.key === q.key && a.correct));
+    if (winner) return { stale: true, next: null, taken: true, firstCorrectUserId: winner[0], correctIndex: q.correctIndex };
+
     const valid = Number.isInteger(choice) && choice >= 0 && choice < q.options.length;
     const correct = valid && choice === q.correctIndex;
-    const timeMs = Math.max(0, now - (room.qStartAt ?? now));
-    const limit = (room.settings.perQuestionSec ?? 15) * 1000;
-    let points = 0;
-    let first = false;
-    if (correct) {
-      const all = await this.allProgress(room.id);
-      first = !Object.values(all).some((o) => o.answers.some((a) => a.key === q.key && a.correct));
-      points = 100 + Math.round(50 * Math.max(0, 1 - timeMs / limit)) + (first ? 50 : 0);
-    }
+    const timeMs = Math.min(Math.max(0, now - (room.qStartAt ?? now)), (room.settings.perQuestionSec ?? 15) * 1000);
+    const points = correct ? SPEED_POINTS : 0;
     p.answers.push({ key: q.key, chosenIndex: valid ? choice : null, correct, timeMs, points });
     p.idx = idx + 1;
     await this.setProgress(room.id, userId, p);
-    this.rt.toRoom(room.id, 'game:progress', { userId, answered: p.answers.length, finished: false, first: first || undefined });
+    all[userId] = p;
+    this.rt.toRoom(room.id, 'game:progress', { userId, answered: p.answers.length, finished: false, first: correct || undefined });
 
-    // everyone still in the game answered → reveal now
-    const all = await this.allProgress(room.id);
+    // first correct answer, or everyone still in the game answered (all wrong) → reveal now
     const active = room.players.filter((x) => !x.left);
-    if (active.every((x) => all[x.id]?.answers.some((a) => a.key === q.key))) {
-      this.schedule(room.id, Date.now() + 400, () => this.withLock(room.id, () => this.speedAdvance(room.id, idx)));
+    if (correct || active.every((x) => all[x.id]?.answers.some((a) => a.key === q.key))) {
+      this.schedule(room.id, Date.now() + (correct ? 150 : 400), () => this.withLock(room.id, () => this.speedAdvance(room.id, idx)));
     }
-    return { correct, correctIndex: q.correctIndex, explanation: q.explanation ?? null, next: null, points, first, finished: false };
+    return { correct, correctIndex: q.correctIndex, explanation: q.explanation ?? null, next: null, points, first: correct, finished: false };
   }
 
   private async speedAdvance(roomId: string, idx: number) {
@@ -511,7 +558,7 @@ export class GameService implements OnApplicationBootstrap {
     const firstCorrect = Object.entries(all)
       .map(([uid, p]) => ({ uid, a: p.answers.find((a) => a.key === q.key && a.correct) }))
       .filter((x) => x.a)
-      .sort((a, b) => a.a!.timeMs - b.a!.timeMs)[0];
+      .sort((a, b) => a.a!.timeMs - b.a!.timeMs)[0]; // at most one: the first correct answer closes the question
     const totals = Object.fromEntries(Object.entries(all).map(([uid, p]) => [uid, p.answers.reduce((s, a) => s + (a.points ?? 0), 0)]));
     this.rt.toRoom(roomId, 'game:reveal', { index: idx, correctIndex: q.correctIndex, explanation: q.explanation ?? null, firstCorrectUserId: firstCorrect?.uid ?? null, totals });
 
@@ -553,15 +600,24 @@ export class GameService implements OnApplicationBootstrap {
 
       room.status = 'FINISHED';
       room.results = results;
-      await this.save(room, FINISHED_KEEP_SEC);
-      const m = this.redis.multi().srem('rooms:live', roomId).del(`room:${roomId}:prog`).expire(`room:${roomId}:qs`, FINISHED_KEEP_SEC);
-      if (room.code) m.del(`roomcode:${room.code}`);
-      for (const p of room.players) m.del(`userroom:${p.id}`);
-      await m.exec();
+      if (room.kind === 'MULTI') {
+        // The room lives on between rounds: same players, code and chat, ready for «یک دست دیگر».
+        await this.save(room);
+        const m = this.redis.multi().del(`room:${roomId}:prog`).expire(`room:${roomId}:qs`, FINISHED_KEEP_SEC);
+        for (const p of room.players) if (p.left) m.del(`userroom:${p.id}`);
+        await m.exec();
+      } else {
+        await this.save(room, FINISHED_KEEP_SEC);
+        const m = this.redis.multi().srem('rooms:live', roomId).del(`room:${roomId}:prog`).expire(`room:${roomId}:qs`, FINISHED_KEEP_SEC);
+        if (room.code) m.del(`roomcode:${room.code}`);
+        for (const p of room.players) m.del(`userroom:${p.id}`);
+        await m.exec();
+      }
 
       // One message so every client reveals the podium at the same instant.
-      this.rt.toRoom(roomId, 'game:results', { roomId, results, serverNow: Date.now() });
+      this.rt.toRoom(roomId, 'game:results', { roomId, gameId: room.gameId ?? room.id, results, serverNow: Date.now() });
       await this.broadcastRoom(room);
+      if (room.kind === 'MULTI' && room.hostLeft) await this.closeInternal(roomId, 'HOST_LEFT');
       this.lobbyChanged();
       this.presence.changed();
     });
@@ -595,15 +651,51 @@ export class GameService implements OnApplicationBootstrap {
     return { roomId: room.id };
   }
 
-  /** Host asks for another round: a new room with the same settings; others get an invite. */
-  async rematch(user: User, roomId: string) {
+  /**
+   * «یک دست دیگر»: any player of a finished room brings the whole room back to the waiting
+   * room (same room, players, code and chat); the host then starts the next round.
+   */
+  async rematch(user: User, roomId: string, isAdmin = false) {
+    return this.withLock(roomId, async () => {
+      const room = await this.get(roomId);
+      if (!room || room.status === 'CLOSED' || room.kind !== 'MULTI') throw new ConflictException({ message: 'این اتاق دیگر وجود ندارد', code: 'NO_ROOM' });
+      const me = room.players.find((p) => p.id === user.id && !p.left);
+      if (!me && !isAdmin) throw new ForbiddenException({ message: 'شما عضو این اتاق نیستید', code: 'NOT_MEMBER' });
+      if (room.status === 'PLAYING' || room.status === 'COUNTDOWN') throw new ConflictException({ message: 'دست بعدی همین حالا شروع شده است', code: 'STARTED' });
+      if (room.status === 'FINISHED') {
+        const kicked = new Set(await this.redis.smembers(`room:${roomId}:kicked`));
+        room.players = room.players.filter((p) => !p.left && !kicked.has(p.id));
+        if (!room.players.some((p) => p.id === room.hostId)) return this.closeInternal(roomId, 'HOST_LEFT');
+        const [row] = await this.db
+          .insert(rooms)
+          .values({ name: room.name, level: room.level, isPrivate: room.isPrivate, code: room.code, hostId: room.hostId, settings: room.settings, kind: 'MULTI' })
+          .returning({ id: rooms.id });
+        room.gameId = row.id;
+        room.status = 'WAITING';
+        room.results = undefined;
+        room.startAt = room.endsAt = room.currentIdx = room.qStartAt = room.qEndsAt = undefined;
+        room.hostLeft = undefined;
+        await this.save(room);
+        await this.redis.del(`room:${roomId}:qs`, `room:${roomId}:prog`);
+        const m = this.redis.multi();
+        for (const p of room.players) m.set(`userroom:${p.id}`, roomId);
+        await m.exec();
+        this.rt.toRoom(roomId, 'room:rematch', { roomId, by: toPublic(user) });
+        await this.pushOffline(room, user.id, 'یک دست دیگر! 🔁', `${toPublic(user).displayName} در اتاق «${room.name}» یک دست دیگر خواست`);
+        await this.broadcastRoom(room);
+        this.lobbyChanged();
+      }
+      return this.sync(user, roomId, isAdmin);
+    });
+  }
+
+  /** Host (in the waiting room) or admin edits the room: name, level, privacy and game settings. */
+  async update(actor: User, roomId: string, isAdmin: boolean, patch: RoomPatch) {
     const room = await this.get(roomId);
-    if (!room || room.status !== 'FINISHED' || room.kind !== 'MULTI') throw new ConflictException({ message: 'امکان بازی دوباره نیست' });
-    if (!room.players.some((p) => p.id === user.id)) throw new ForbiddenException({ message: 'شما عضو این اتاق نبودید' });
-    const created = await this.create(user, { name: room.name, level: room.level, isPrivate: room.isPrivate, settings: { ...room.settings } });
-    const code = created.code;
-    this.rt.toRoom(roomId, 'room:rematch', { roomId: created.id, by: toPublic(user), code });
-    return created;
+    if (!room || room.status === 'CLOSED') throw new NotFoundException({ message: 'اتاق پیدا نشد' });
+    if (!isAdmin && room.hostId !== actor.id) throw new ForbiddenException({ message: 'فقط سازنده اتاق می‌تواند تنظیمات را عوض کند' });
+    if (!isAdmin && room.status !== 'WAITING') throw new ConflictException({ message: 'تنظیمات فقط در اتاق انتظار قابل تغییر است', code: 'NOT_WAITING' });
+    return this.adminUpdate(roomId, patch);
   }
 
   // ───────────────────────── admin ─────────────────────────
@@ -616,7 +708,7 @@ export class GameService implements OnApplicationBootstrap {
       if (idx < 0) throw new NotFoundException({ message: 'این کاربر در اتاق نیست' });
       await this.redis.sadd(`room:${roomId}:kicked`, userId);
       await this.redis.expire(`room:${roomId}:kicked`, 86400);
-      if (room.status === 'WAITING') {
+      if (room.status === 'WAITING' || room.status === 'FINISHED') {
         room.players.splice(idx, 1);
         if (room.hostId === userId && room.players.length) room.hostId = room.players[0].id;
       } else {
@@ -635,14 +727,21 @@ export class GameService implements OnApplicationBootstrap {
     });
   }
 
-  async adminUpdate(roomId: string, patch: { name?: string; level?: Level; isPrivate?: boolean; settings?: Partial<RoomSettings> }) {
+  async adminUpdate(roomId: string, patch: RoomPatch) {
     return this.withLock(roomId, async () => {
       const room = await this.get(roomId);
       if (!room) throw new NotFoundException({ message: 'اتاق پیدا نشد' });
       if (patch.name) room.name = patch.name;
       if (room.status === 'WAITING') {
         if (patch.level) room.level = patch.level;
-        if (patch.settings) room.settings = { ...room.settings, ...patch.settings };
+        if (patch.settings) {
+          const next = { ...room.settings, ...patch.settings };
+          if (next.maxPlayers < room.players.length) throw new BadRequestException({ message: `الان ${room.players.length} نفر در اتاق هستند؛ ظرفیت نمی‌تواند کمتر باشد` });
+          if (next.mode === 'SPEED_RACE') next.durationSec = next.questionCount * (next.perQuestionSec ?? 15);
+          else delete next.perQuestionSec;
+          next.types = QuestionBankService.typesFor(next);
+          room.settings = next;
+        }
         if (patch.isPrivate !== undefined && patch.isPrivate !== room.isPrivate) {
           room.isPrivate = patch.isPrivate;
           if (room.isPrivate) room.code = await this.newCode(room.id);
@@ -656,7 +755,7 @@ export class GameService implements OnApplicationBootstrap {
       await this.db
         .update(rooms)
         .set({ name: room.name, level: room.level, isPrivate: room.isPrivate, code: room.code, settings: room.settings })
-        .where(eq(rooms.id, roomId));
+        .where(eq(rooms.id, room.gameId ?? roomId));
       await this.broadcastRoom(room);
       this.lobbyChanged();
       return this.publicRoom(room, { id: '', isAdmin: true });
@@ -667,15 +766,27 @@ export class GameService implements OnApplicationBootstrap {
     return this.withLock(roomId, () => this.closeInternal(roomId, 'ADMIN'));
   }
 
-  private async closeInternal(roomId: string, reason: 'ADMIN' | 'EMPTY' | 'IDLE') {
+  private async closeInternal(roomId: string, reason: 'ADMIN' | 'EMPTY' | 'IDLE' | 'HOST_LEFT') {
     const room = await this.get(roomId);
     this.clearTimer(roomId);
     const m = this.redis.multi().srem('rooms:live', roomId).del(`room:${roomId}`, `room:${roomId}:qs`, `room:${roomId}:prog`);
     if (room?.code) m.del(`roomcode:${room.code}`);
     for (const p of room?.players ?? []) m.del(`userroom:${p.id}`);
     await m.exec();
-    await this.db.update(rooms).set({ status: 'CLOSED', endedAt: new Date() }).where(eq(rooms.id, roomId));
+    // rounds that were played keep their FINISHED row (history); an unplayed round is marked closed
+    await this.db
+      .update(rooms)
+      .set({ status: 'CLOSED', endedAt: new Date() })
+      .where(and(inArray(rooms.id, [...new Set([roomId, room?.gameId ?? roomId])]), inArray(rooms.status, ['WAITING', 'PLAYING'])));
     this.rt.toRoom(roomId, 'room:closed', { roomId, reason });
+    if (room && room.kind === 'MULTI' && (reason === 'ADMIN' || reason === 'HOST_LEFT')) {
+      const ids = room.players.filter((p) => !p.left && p.id !== (reason === 'HOST_LEFT' ? room.hostId : '')).map((p) => p.id);
+      const online = await this.presence.onlineSet(ids);
+      this.push.send(
+        ids.filter((id) => !online.has(id)),
+        { title: 'اتاق بسته شد', body: `اتاق «${room.name}» ${reason === 'ADMIN' ? 'توسط مدیر حذف شد' : 'با خروج سازنده بسته شد'}؛ می‌توانی به اتاق دیگری بروی`, url: '/', tag: `room-${roomId}` },
+      );
+    }
     this.rt.server?.in(`room:${roomId}`).socketsLeave(`room:${roomId}`);
     this.lobbyChanged();
     this.presence.changed();

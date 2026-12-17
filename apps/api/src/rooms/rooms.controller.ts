@@ -1,26 +1,15 @@
-import { Body, ConflictException, Controller, Get, Inject, Post, UseGuards } from '@nestjs/common';
+import { Body, ConflictException, Controller, Get, Inject, Param, ParseUUIDPipe, Patch, Post, UseGuards } from '@nestjs/common';
 import { and, asc, desc, eq, gt, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { AuthGuard, CurrentUser } from '../auth/auth.guard';
 import { isAdmin } from '../auth/users.service';
 import { parse, shuffle } from '../common/util';
 import { DB, Db } from '../db/db';
-import { GAME_MODES, LEVELS, mistakes, QUESTION_TYPES, roomPlayers, rooms, User, users } from '../db/schema';
+import { LEVELS, mistakes, roomPlayers, rooms, User, users } from '../db/schema';
 import { GameService } from '../game/game.service';
 import { todayStr, TZ } from '../game/results.service';
 import { QuestionBankService } from '../questions/question-bank.service';
-
-const createSchema = z.object({
-  name: z.string().trim().min(2).max(40),
-  level: z.enum(LEVELS),
-  isPrivate: z.boolean(),
-  mode: z.enum(GAME_MODES).default('CLASSIC'),
-  types: z.array(z.enum(QUESTION_TYPES)).min(1).max(5).default(['VOCAB', 'GRAMMAR', 'ARTICLE', 'DE_FA', 'FA_DE']),
-  questionCount: z.number().int().min(5).max(30),
-  durationSec: z.number().int().min(60).max(900),
-  perQuestionSec: z.number().int().min(8).max(40).default(15),
-  maxPlayers: z.number().int().min(2).max(5).default(5),
-});
+import { roomCreateSchema, roomPatchSchema } from './room.schemas';
 
 @Controller()
 @UseGuards(AuthGuard)
@@ -43,20 +32,26 @@ export class RoomsController {
 
   @Post('rooms')
   create(@CurrentUser() user: User, @Body() body: unknown) {
-    const d = parse(createSchema, body);
+    const d = parse(roomCreateSchema, body);
     return this.game.create(user, {
       name: d.name,
       level: d.level,
       isPrivate: d.isPrivate,
       settings: {
         mode: d.mode,
-        types: d.mode === 'ARTICLE_BLITZ' ? ['ARTICLE'] : d.types,
+        types: d.types,
         questionCount: d.questionCount,
         durationSec: d.durationSec,
         perQuestionSec: d.mode === 'SPEED_RACE' ? d.perQuestionSec : undefined,
         maxPlayers: d.maxPlayers,
       },
     });
+  }
+
+  /** Host edits the room in the waiting room (admin: any time, via the admin panel too). */
+  @Patch('rooms/:id')
+  update(@CurrentUser() user: User, @Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
+    return this.game.update(user, id, isAdmin(user), parse(roomPatchSchema, body));
   }
 
   @Post('rooms/by-code')
@@ -85,6 +80,7 @@ export class RoomsController {
       key: m.key,
       type: m.question.type,
       prompt: m.question.prompt,
+      image: m.question.image ?? null,
       answer: m.question.options[m.question.correctIndex],
       explanation: m.question.explanation ?? null,
       wrongCount: m.wrongCount,

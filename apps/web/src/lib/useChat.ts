@@ -107,6 +107,9 @@ export function useChat(ref: { conversationId?: string; roomId?: string }, meId:
       if (r?.messages.length) setMessages((cur) => merge(cur, r.messages));
       for (const m of msgsRef.current.filter((x) => x.pending)) void resend(m);
     };
+    const onRemoved = (e: { conversationId: string }) => e.conversationId === convId && setError('این گفتگو توسط مدیر حذف شد');
+    s.on('chat:removed', onRemoved);
+    s.on('admin:chat-removed', onRemoved);
     s.on('chat:message', onMessage);
     s.on('chat:update', onUpdate);
     // the admin watches chats they are not a member of
@@ -116,6 +119,8 @@ export function useChat(ref: { conversationId?: string; roomId?: string }, meId:
     s.on('chat:typing', onTyping);
     s.on('connect', onConnect);
     return () => {
+      s.off('chat:removed', onRemoved);
+      s.off('admin:chat-removed', onRemoved);
       s.off('chat:message', onMessage);
       s.off('chat:update', onUpdate);
       s.off('admin:chat', onMessage);

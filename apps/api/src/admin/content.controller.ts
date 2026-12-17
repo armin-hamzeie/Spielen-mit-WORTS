@@ -5,7 +5,10 @@ import { ContentGuard, CurrentUser } from '../auth/auth.guard';
 import { parseCsv } from '../common/csv';
 import { parse } from '../common/util';
 import { DB, Db } from '../db/db';
-import { ARTICLES, LEVELS, QUESTION_TYPES, questions, User, users, words } from '../db/schema';
+import { sniffImage } from '../avatars/avatars.controller';
+import { ARTICLES, LEVELS, QUESTION_TYPES, questionImages, questions, User, users, words } from '../db/schema';
+
+const QIMG_MAX_BYTES = 200 * 1024;
 
 export const questionSchema = z
   .object({
@@ -15,10 +18,16 @@ export const questionSchema = z
     options: z.array(z.string().trim().min(1).max(300)).min(2).max(4),
     correctIndex: z.number().int().min(0).max(3),
     explanation: z.string().trim().max(1000).nullish(),
+    /** PICTURE questions: an uploaded image (/api/qimg/<id>) or a built-in one (/pics/<slug>.svg) */
+    image: z
+      .string()
+      .regex(/^(\/api\/qimg\/[0-9a-f]{32}|\/pics\/[a-z0-9-]+\.svg)$/)
+      .nullish(),
     tags: z.array(z.string().max(30)).max(10).default([]),
     active: z.boolean().default(true),
   })
-  .refine((q) => q.correctIndex < q.options.length, { message: 'گزینه درست خارج از محدوده است', path: ['correctIndex'] });
+  .refine((q) => q.correctIndex < q.options.length, { message: 'گزینه درست خارج از محدوده است', path: ['correctIndex'] })
+  .refine((q) => q.type !== 'PICTURE' || !!q.image, { message: 'برای سؤال تصویری یک عکس بگذارید', path: ['image'] });
 
 export const wordSchema = z.object({
   level: z.enum(LEVELS),
@@ -65,6 +74,18 @@ export class ContentController {
     const rows = await this.db.select().from(questions).where(where).orderBy(desc(questions.id)).limit(PAGE).offset((p - 1) * PAGE);
     const [{ c }] = await this.db.select({ c: count() }).from(questions).where(where);
     return { items: await this.withCreators(rows), total: c, page: p, pageSize: PAGE };
+  }
+
+  /** Image for a PICTURE question (the phone already shrank it). */
+  @Post('question-images')
+  async uploadImage(@CurrentUser() user: User, @Body() body: unknown) {
+    const { data } = parse(z.object({ data: z.string().min(16).max(Math.ceil((QIMG_MAX_BYTES * 4) / 3) + 8) }), body);
+    const buf = Buffer.from(data.replace(/^data:[^,]*,/, ''), 'base64');
+    const mime = sniffImage(buf);
+    if (!mime) throw new BadRequestException({ message: 'فقط عکس JPG، PNG یا WebP', code: 'BAD_IMAGE' });
+    if (buf.length > QIMG_MAX_BYTES) throw new BadRequestException({ message: 'حجم عکس زیاد است', code: 'TOO_LARGE' });
+    const [row] = await this.db.insert(questionImages).values({ mime, data: buf, createdBy: user.id }).returning({ id: questionImages.id });
+    return { image: `/api/qimg/${row.id.replace(/-/g, '')}` };
   }
 
   @Post('questions')

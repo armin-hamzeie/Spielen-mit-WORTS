@@ -10,6 +10,7 @@ import { Spinner } from '@/components/ui';
 import { api, ApiError, errMsg } from '@/lib/api';
 import { fa } from '@/lib/fa';
 import type { Me } from '@/lib/types';
+import { buzz } from '@/lib/feedback';
 
 const toLatin = (s: string) => s.replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d))).replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
 
@@ -60,14 +61,14 @@ export default function LoginPage() {
     setError('');
     try {
       const me = await api<Me>('/auth/verify', { body: { phone: toLatin(phone), code: value } });
-      navigator.vibrate?.(20);
+      buzz(20);
       setMe(me);
       toast('خوش آمدی! 👋', 'success');
       router.replace(me.needsOnboarding ? '/onboarding' : takeNext());
     } catch (err) {
       setError(errMsg(err));
       setCode('');
-      navigator.vibrate?.([30, 40, 30]);
+      buzz([30, 40, 30]);
     } finally {
       setBusy(false);
     }

@@ -20,10 +20,11 @@ import { ChatService } from './social/chat.service';
 import { FriendsService } from './social/friends.service';
 import { PushService } from './social/push.service';
 import { AdminChatsController, SocialController } from './social/social.controller';
+import { AnnouncementsController } from './announcements/announcements.controller';
 
 @Module({
   imports: [InfraModule, AuthModule],
-  controllers: [HealthController, RoomsController, HistoryController, AdminController, ContentController, AvatarsController, SocialController, AdminChatsController],
+  controllers: [HealthController, RoomsController, HistoryController, AdminController, ContentController, AvatarsController, SocialController, AdminChatsController, AnnouncementsController],
   providers: [SeedService, RealtimeService, PresenceService, ResultsService, QuestionBankService, GameService, GameGateway, ReviewService, AiReviewService, PushService, ChatService, FriendsService],
 })
 export class AppModule {}

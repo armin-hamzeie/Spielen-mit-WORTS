@@ -6,9 +6,12 @@ import { fa } from '@/lib/fa';
 import { MODE_INFO, TYPE_LABEL, type RoomState } from '@/lib/types';
 import { Avatar } from '../Avatar';
 import { InviteFriendsSheet } from '../FriendPicker';
-import { ICopy, ICrown, IGlobe, ILock, IShare, IUserPlus } from '../Icons';
+import { ICopy, ICrown, IEdit, IGlobe, ILock, IShare, IUserPlus } from '../Icons';
+import { CreateRoomSheet } from '../CreateRoomSheet';
+import { PlayerSheet, type SheetPlayer } from './PlayerSheet';
 import { useToast } from '../providers';
 import { LevelBadge, Spinner } from '../ui';
+import { buzz } from '@/lib/feedback';
 
 export function WaitingLobby({ room, meId, code, isAdmin, onStart, starting, onKick }: { room: RoomState; meId: string; code: string | null; isAdmin: boolean; onStart: () => void; starting: boolean; onKick?: (userId: string) => void }) {
   const toast = useToast();
@@ -16,6 +19,8 @@ export function WaitingLobby({ room, meId, code, isAdmin, onStart, starting, onK
   const slots = Array.from({ length: room.settings.maxPlayers });
   const [copied, setCopied] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
+  const [picked, setPicked] = useState<SheetPlayer | null>(null);
   const isPlayer = room.players.some((p) => p.id === meId);
   const free = room.settings.maxPlayers - room.players.length;
   const origin = typeof location !== 'undefined' ? location.origin : '';
@@ -26,7 +31,7 @@ export function WaitingLobby({ room, meId, code, isAdmin, onStart, starting, onK
     if (!code) return;
     await navigator.clipboard?.writeText(code).catch(() => undefined);
     setCopied(true);
-    navigator.vibrate?.(15);
+    buzz(15);
     setTimeout(() => setCopied(false), 1500);
   }
   async function share() {
@@ -48,8 +53,17 @@ export function WaitingLobby({ room, meId, code, isAdmin, onStart, starting, onK
         <p className="mt-2 text-sm text-white/70">
           {fa(room.settings.questionCount)} سوال ·{' '}
           {room.settings.mode === 'SPEED_RACE' ? `${fa(room.settings.perQuestionSec ?? 15)} ثانیه برای هر سوال` : `${fa(Math.round(room.settings.durationSec / 60))} دقیقه`}
-          {room.settings.mode !== 'ARTICLE_BLITZ' && ` · ${room.settings.types.map((t) => TYPE_LABEL[t]).join('، ')}`}
+          {room.settings.mode === 'CLASSIC' || room.settings.mode === 'SPEED_RACE'
+            ? ` · ${room.settings.types.length >= Object.keys(TYPE_LABEL).length ? 'همه نوع سؤال‌ها' : room.settings.types.map((t) => TYPE_LABEL[t]).join('، ')}`
+            : room.settings.mode === 'MIX'
+              ? ' · همه نوع، تصادفی'
+              : ''}
         </p>
+        {(isHost || isAdmin) && (
+          <motion.button whileTap={{ scale: 0.96 }} onClick={() => setEditOpen(true)} className="mt-3 inline-flex items-center gap-1.5 rounded-full glass px-4 py-1.5 text-sm font-bold" data-edit-room>
+            <IEdit size={16} /> ویرایش تنظیمات اتاق
+          </motion.button>
+        )}
       </motion.div>
 
       {room.isPrivate && code && (isHost || isAdmin) && (
@@ -85,6 +99,8 @@ export function WaitingLobby({ room, meId, code, isAdmin, onStart, starting, onK
           )}
         </div>
       )}
+      {(isHost || isAdmin) && <CreateRoomSheet open={editOpen} onClose={() => setEditOpen(false)} edit={room} />}
+      <PlayerSheet player={picked} onClose={() => setPicked(null)} />
       <InviteFriendsSheet open={inviteOpen} onClose={() => setInviteOpen(false)} roomId={room.id} exclude={room.players.map((p) => p.id)} max={free} />
 
       <div className="mt-6 flex items-center justify-between">
@@ -108,7 +124,21 @@ export function WaitingLobby({ room, meId, code, isAdmin, onStart, starting, onK
                   transition={{ type: 'spring', stiffness: 380, damping: 26 }}
                   className="flex items-center gap-3 rounded-2xl bg-white p-3 text-slate-800 shadow-soft"
                 >
-                  <Avatar avatar={p.avatar} size={44} dim={!p.connected} />
+                  <button
+                    type="button"
+                    disabled={p.id === meId}
+                    onClick={() => setPicked(p)}
+                    aria-label={`${p.displayName}: درخواست دوستی`}
+                    className="relative shrink-0 rounded-full active:scale-95 disabled:active:scale-100"
+                    data-player-avatar={p.id}
+                  >
+                    <Avatar avatar={p.avatar} size={44} dim={!p.connected} />
+                    {p.id !== meId && (
+                      <span className="absolute -bottom-1 -left-1 grid size-5 place-items-center rounded-full bg-accent-500 text-white ring-2 ring-white">
+                        <IUserPlus size={11} strokeWidth={3} />
+                      </span>
+                    )}
+                  </button>
                   <div className="flex-1">
                     <p className="font-bold">
                       {p.displayName} {p.id === meId && <span className="text-xs text-slate-400">(تو)</span>}

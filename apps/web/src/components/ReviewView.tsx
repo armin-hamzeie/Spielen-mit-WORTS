@@ -142,6 +142,10 @@ function ReviewCard({ item, i }: { item: ReviewItem; i: number }) {
         )}
         <span className="mr-auto text-slate-400">{item.chosenIndex === null ? 'بی‌پاسخ' : duration(item.timeMs)}</span>
       </div>
+      {item.image && (
+        // eslint-disable-next-line @next/next/no-img-element -- small picture of a picture question
+        <img src={item.image} alt="" className="mx-auto mt-3 size-20 object-contain" loading="lazy" />
+      )}
       <p dir={g ? 'ltr' : 'rtl'} className={clsx('mt-3 text-lg font-extrabold text-slate-800', g && 'de text-left')}>
         <BidiText text={item.prompt} />
       </p>

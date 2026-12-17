@@ -7,6 +7,7 @@ import { api, ApiError } from '@/lib/api';
 import { closeSocket, getSocket } from '@/lib/socket';
 import type { Me } from '@/lib/types';
 import { SocialProvider } from './social';
+import { AppDialogs } from './AppDialogs';
 
 // ───────────── toasts ─────────────
 
@@ -203,7 +204,10 @@ export function Providers({ children }: { children: ReactNode }) {
   return (
     <ToastHost>
       <AuthProvider>
-        <SocialProvider>{children}</SocialProvider>
+        <SocialProvider>
+          {children}
+          <AppDialogs />
+        </SocialProvider>
       </AuthProvider>
     </ToastHost>
   );

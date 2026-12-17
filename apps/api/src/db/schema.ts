@@ -19,7 +19,7 @@ import {
 export const LEVELS = ['A1', 'A2', 'B1', 'B2'] as const;
 export type Level = (typeof LEVELS)[number];
 
-export const QUESTION_TYPES = ['VOCAB', 'GRAMMAR', 'ARTICLE', 'DE_FA', 'FA_DE'] as const;
+export const QUESTION_TYPES = ['VOCAB', 'GRAMMAR', 'ARTICLE', 'DE_FA', 'FA_DE', 'PICTURE'] as const;
 export type QuestionType = (typeof QUESTION_TYPES)[number];
 
 export const ARTICLES = ['der', 'die', 'das'] as const;
@@ -69,6 +69,8 @@ export const questions = pgTable(
     options: jsonb('options').$type<string[]>().notNull(),
     correctIndex: integer('correct_index').notNull(),
     explanation: text('explanation'),
+    /** PICTURE questions: "/api/qimg/<32 hex>" (admin upload) shown above the prompt */
+    image: text('image'),
     tags: jsonb('tags').$type<string[]>().notNull().default([]),
     active: boolean('active').notNull().default(true),
     /** Who added it (null for built-in content) */
@@ -107,9 +109,11 @@ export interface QuestionSnapshot {
   explanation?: string | null;
   /** German noun for article questions (used by the smart review) */
   noun?: string;
+  /** PICTURE questions: image URL shown above the prompt */
+  image?: string | null;
 }
 
-export const GAME_MODES = ['CLASSIC', 'ARTICLE_BLITZ', 'SPEED_RACE'] as const;
+export const GAME_MODES = ['CLASSIC', 'ARTICLE_BLITZ', 'SPEED_RACE', 'MIX'] as const;
 export type GameMode = (typeof GAME_MODES)[number];
 
 export interface RoomSettings {
@@ -274,6 +278,8 @@ export const messages = pgTable(
     /** client-generated id so a resend after a network blip is not stored twice */
     clientId: text('client_id'),
     deleted: boolean('deleted').notNull().default(false),
+    /** sent by the admin from the chats page (shown as «مدیر Frage») */
+    asAdmin: boolean('as_admin').notNull().default(false),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index('messages_conv_idx').on(t.conversationId, t.id), uniqueIndex('messages_client_idx').on(t.senderId, t.clientId)],
@@ -312,4 +318,55 @@ export const avatarImages = pgTable(
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index('avatar_images_user_idx').on(t.userId)],
+);
+
+/** Images of admin-made PICTURE questions (served at /api/qimg/<32 hex>). */
+export const questionImages = pgTable('question_images', {
+  id: uuid('id').primaryKey().defaultRandom(),
+  mime: text('mime').notNull(),
+  data: bytea('data').notNull(),
+  createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * Dialogs shown once to every user who had an account when it was published:
+ * release notes (kind RELEASE, added by a migration) and admin announcements.
+ */
+export const announcements = pgTable('announcements', {
+  id: serial('id').primaryKey(),
+  kind: text('kind').notNull().default('ADMIN'),
+  title: text('title').notNull(),
+  body: text('body').notNull(),
+  createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const announcementReads = pgTable(
+  'announcement_reads',
+  {
+    announcementId: integer('announcement_id')
+      .notNull()
+      .references(() => announcements.id, { onDelete: 'cascade' }),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    readAt: timestamp('read_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.announcementId, t.userId] })],
+);
+
+/** Friend requests sent from a game room (tap a player's avatar); accepting makes a mutual friendship. */
+export const friendRequests = pgTable(
+  'friend_requests',
+  {
+    fromId: uuid('from_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    toId: uuid('to_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.fromId, t.toId] }), index('friend_requests_to_idx').on(t.toId)],
 );

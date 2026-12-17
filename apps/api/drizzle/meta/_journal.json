@@ -29,6 +29,13 @@
       "when": 1797282216917,
       "tag": "0003_editors_avatars",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797504151507,
+      "tag": "0004_pictures_mix_chat_announcements",
+      "breakpoints": true
     }
   ]
 }

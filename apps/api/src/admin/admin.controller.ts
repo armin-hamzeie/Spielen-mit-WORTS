@@ -6,7 +6,8 @@ import { SessionsService } from '../auth/sessions.service';
 import { isAdmin, UsersService } from '../auth/users.service';
 import { parse } from '../common/util';
 import { DB, Db } from '../db/db';
-import { avatarImages, GAME_MODES, LEVELS, QUESTION_TYPES, questions, roomPlayers, rooms, users, words } from '../db/schema';
+import { roomPatchSchema } from '../rooms/room.schemas';
+import { avatarImages, questions, roomPlayers, rooms, users, words } from '../db/schema';
 import { GameService } from '../game/game.service';
 import { PresenceService } from '../game/presence.service';
 import { RealtimeService } from '../game/realtime.service';
@@ -157,24 +158,7 @@ export class AdminController {
 
   @Patch('rooms/:id')
   updateRoom(@Param('id', ParseUUIDPipe) id: string, @Body() body: unknown) {
-    const d = parse(
-      z.object({
-        name: z.string().trim().min(2).max(40).optional(),
-        level: z.enum(LEVELS).optional(),
-        isPrivate: z.boolean().optional(),
-        settings: z
-          .object({
-            mode: z.enum(GAME_MODES).optional(),
-            types: z.array(z.enum(QUESTION_TYPES)).min(1).optional(),
-            questionCount: z.number().int().min(5).max(30).optional(),
-            durationSec: z.number().int().min(60).max(900).optional(),
-            perQuestionSec: z.number().int().min(8).max(40).optional(),
-            maxPlayers: z.number().int().min(2).max(5).optional(),
-          })
-          .optional(),
-      }),
-      body,
-    );
+    const d = parse(roomPatchSchema, body);
     return this.game.adminUpdate(id, d);
   }
 

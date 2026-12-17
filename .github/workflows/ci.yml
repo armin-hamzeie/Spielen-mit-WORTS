@@ -54,11 +54,17 @@ jobs:
       - name: Start API
         working-directory: apps/api
         run: |
-          node dist/main.js > /tmp/api.log 2>&1 &
+          # a throwaway certificate for the fake push service in test/push.mjs
+          openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -keyout /tmp/push-key.pem -out /tmp/push-cert.pem \
+            -days 2 -subj /CN=localhost -addext subjectAltName=DNS:localhost,IP:127.0.0.1
+          NODE_EXTRA_CA_CERTS=/tmp/push-cert.pem node dist/main.js > /tmp/api.log 2>&1 &
           for i in $(seq 1 30); do curl -sf localhost:4100/api/health && break; sleep 1; done
       - name: E2E (two players, all game modes)
         working-directory: apps/api
         run: node test/e2e.mjs /tmp/api.log
+      - name: Push notifications reach users who are not in the app
+        working-directory: apps/api
+        run: node test/push.mjs /tmp/api.log
       - name: API log
         if: always()
         run: tail -n 100 /tmp/api.log

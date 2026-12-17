@@ -12,6 +12,7 @@ import { api, errMsg } from '@/lib/api';
 import { ago, fa, faNum } from '@/lib/fa';
 import { getSocket } from '@/lib/socket';
 import type { Friend } from '@/lib/types';
+import { buzz } from '@/lib/feedback';
 
 export default function FriendsPage() {
   const { me } = useAuth();
@@ -21,12 +22,27 @@ export default function FriendsPage() {
   const [addOpen, setAddOpen] = useState(false);
   const [removing, setRemoving] = useState<Friend | null>(null);
   const [opening, setOpening] = useState<string | null>(null);
+  const [requests, setRequests] = useState<{ id: string; displayName: string; avatar: string }[]>([]);
 
   const load = useCallback(() => {
     api<Friend[]>('/friends')
       .then(setFriends)
       .catch(() => setFriends([]));
+    api<{ id: string; displayName: string; avatar: string }[]>('/friends/requests')
+      .then(setRequests)
+      .catch(() => undefined);
   }, []);
+
+  async function answer(id: string, accept: boolean) {
+    setRequests((r) => r.filter((x) => x.id !== id));
+    try {
+      await api(`/friends/requests/${id}/${accept ? 'accept' : 'decline'}`, { method: 'POST' });
+      if (accept) load();
+    } catch (e) {
+      toast(errMsg(e), 'error');
+      load();
+    }
+  }
 
   useEffect(() => {
     if (!me) return;
@@ -34,12 +50,14 @@ export default function FriendsPage() {
     const s = getSocket();
     s.on('friend:added', load);
     s.on('friend:removed', load);
+    s.on('friend:request', load);
     s.on('connect', load);
     // online dots stay fresh
     const t = setInterval(load, 30_000);
     return () => {
       s.off('friend:added', load);
       s.off('friend:removed', load);
+      s.off('friend:request', load);
       s.off('connect', load);
       clearInterval(t);
     };
@@ -81,6 +99,24 @@ export default function FriendsPage() {
       />
       <MyCode code={me.friendCode} />
       <PushSetting variant="banner" />
+
+      <AnimatePresence initial={false}>
+        {requests.length > 0 && (
+          <motion.section initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="mt-6 px-5" data-friend-requests>
+            <h2 className="text-lg font-extrabold">درخواست‌های دوستی</h2>
+            <div className="mt-3 space-y-2.5">
+              {requests.map((r) => (
+                <motion.div key={r.id} layout exit={{ opacity: 0, x: 60 }} className="card flex items-center gap-3 p-3">
+                  <Avatar avatar={r.avatar} size={44} />
+                  <p className="min-w-0 flex-1 truncate font-extrabold">{r.displayName}</p>
+                  <button onClick={() => answer(r.id, true)} className="btn-primary px-4 py-2 text-sm">قبول</button>
+                  <button onClick={() => answer(r.id, false)} className="btn bg-slate-100 px-3 py-2 text-sm text-slate-600">رد</button>
+                </motion.div>
+              ))}
+            </div>
+          </motion.section>
+        )}
+      </AnimatePresence>
 
       <div className="mt-6 flex items-center justify-between px-5">
         <h2 className="text-lg font-extrabold">لیست دوستان</h2>
@@ -172,7 +208,7 @@ function MyCode({ code }: { code: string | null }) {
   async function copy() {
     await navigator.clipboard?.writeText(code!).catch(() => undefined);
     setCopied(true);
-    navigator.vibrate?.(15);
+    buzz(15);
     setTimeout(() => setCopied(false), 1500);
   }
   async function share() {
@@ -232,7 +268,7 @@ function AddFriendSheet({ open, onClose, onAdded }: { open: boolean; onClose: ()
       onAdded(r.user);
     } catch (e) {
       setError(errMsg(e));
-      navigator.vibrate?.([40, 40, 40]);
+      buzz([40, 40, 40]);
     } finally {
       setBusy(false);
     }

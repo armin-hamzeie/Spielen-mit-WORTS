@@ -37,9 +37,11 @@ async function apiLogin(phone, name) {
   return sid;
 }
 const browser = await chromium.launch();
-async function phonePage(sid) {
+async function phonePage(sid, { install = false } = {}) {
   const ctx = await browser.newContext({ ...devices['Pixel 7'], deviceScaleFactor: 1, locale: 'fa-IR' });
   if (sid) await ctx.addCookies([{ name: 'worts_sid', value: sid, url: WEB }]);
+  // the "install the app" dialog shows once per device; only the host's phone sees it in this test
+  if (!install) await ctx.addInitScript(() => localStorage.setItem('frage-install-v1', '1'));
   const p = await ctx.newPage();
   p.on('pageerror', (e) => errors.push(`${p.url()} pageerror: ${e.message}`));
   p.on('console', (m) => m.type() === 'error' && !/favicon|ERR_ABORTED|401|Unauthorized/.test(m.text()) && errors.push(`${p.url()} console: ${m.text()}`));
@@ -65,7 +67,7 @@ async function playAll(p, pick) {
 try {
   step = 'login via UI';
   console.log(step);
-  const host = await phonePage();
+  const host = await phonePage(undefined, { install: true });
   await host.goto(`${WEB}/`);
   await host.waitForURL(/\/login/);
   const hostPhone = phoneNo(1);
@@ -85,6 +87,19 @@ try {
   await host.getByText('Sara').first().waitFor();
   check(true, 'profile saved with a bigSmile avatar and an English name, home shown');
   check((await host.locator('img[src*="/avatar/bigSmile/"]').count()) > 0, 'avatars are drawn on the server, not in the browser');
+  {
+    const dlg = host.locator('[data-app-dialog="install"]');
+    await dlg.waitFor({ timeout: 8000 });
+    await sleep(500);
+    await shot(host, '01-install-dialog');
+    check(await host.locator('[data-install-app]').isVisible(), 'install dialog offers an install button after login');
+    await host.locator('[data-install-later]').click();
+    await dlg.waitFor({ state: 'detached' });
+    await host.reload();
+    await host.getByText('Sara').first().waitFor();
+    await sleep(2000);
+    check((await dlg.count()) === 0, 'install dialog is shown only once per device');
+  }
   await shot(host, '01-home');
 
   step = 'create room';
@@ -106,6 +121,11 @@ try {
     check(btn && btn.y + btn.height <= vh, 'create button stays visible at the bottom of the sheet');
     await shot(host, '02-create-room-bottom');
   }
+  // only articles: tapping one type while all are on keeps just that type
+  await host.locator('[data-type="ARTICLE"]').click();
+  await sleep(200);
+  const onTypes = await host.locator('[data-type][aria-pressed="true"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-type')));
+  check(onTypes.join() === 'ARTICLE', `only the article type is selected (${onTypes.join()})`);
   await host.locator('[data-create-room]').click();
   await host.waitForURL(/\/room\//);
   const codeBtn = host.locator('button[aria-label="کپی کد"]');
@@ -124,6 +144,16 @@ try {
   await guest.waitForURL(/\/room\//);
   await host.getByText('Reza').first().waitFor();
   check(true, 'host sees guest in lobby in real time');
+
+  step = 'host edits the room in the waiting room';
+  console.log(step);
+  await host.locator('[data-edit-room]').click();
+  await host.locator('[data-save-room]').waitFor();
+  await host.locator('[data-sheet-body] input').first().fill('Artikel-Runde');
+  await host.locator('[data-save-room]').click();
+  await guest.getByText('Artikel-Runde').first().waitFor({ timeout: 8000 });
+  check(true, 'guest sees the new room name live');
+  await shot(host, '02-lobby-edited');
 
   step = 'room chat in the lobby';
   console.log(step);
@@ -165,6 +195,32 @@ try {
   await invited.waitForURL(/\/room\//, { timeout: 15000 });
   await host.getByText('Mina').first().waitFor();
   check(true, 'new user opened the invite link, logged in and landed in the room');
+  const minaId = (await (await fetch(`${API}/api/auth/me`, { headers: { cookie: `worts_sid=${await sidOf(invited)}` } })).json()).id;
+  const rezaId = (await (await fetch(`${API}/api/auth/me`, { headers: { cookie: `worts_sid=${await sidOf(guest)}` } })).json()).id;
+  await host.locator(`[data-player-avatar="${minaId}"] img[src^="/api/avatars/"]`).waitFor({ timeout: 8000 });
+  check(true, "Mina's own photo is her avatar in the host's lobby too");
+
+  step = 'friend request from the room';
+  console.log(step);
+  await invited.locator(`[data-player-avatar="${rezaId}"]`).click();
+  await invited.locator('[data-friend-request]').click();
+  await invited.locator('[data-friend-state="sent"]').waitFor();
+  check(true, 'Mina sees that her request was sent');
+  const fcard = guest.locator('[data-notice="friend"]');
+  await fcard.waitFor({ timeout: 8000 });
+  await sleep(500);
+  await shot(guest, '15-friend-request');
+  await fcard.locator('[data-friend-decline]').click();
+  await fcard.waitFor({ state: 'detached' });
+  await invited.locator('[data-friend-request]').waitFor({ timeout: 8000 });
+  check(true, "Mina's sheet updates live after the decline: the request is cancelled and can be sent again");
+  await invited.locator('[data-friend-request]').click();
+  await guest.locator('[data-notice="friend"] [data-friend-accept]').click({ timeout: 8000 });
+  await invited.getByText('Reza').first().waitFor();
+  const rel = await (await fetch(`${API}/api/friends/relations`, { method: 'POST', headers: { cookie: `worts_sid=${await sidOf(invited)}`, 'content-type': 'application/json' }, body: JSON.stringify({ userIds: [rezaId] }) })).json();
+  check(JSON.stringify(rel).includes('FRIEND'), `accepted request makes them friends (${JSON.stringify(rel)})`);
+  await invited.keyboard.press('Escape');
+  await sleep(400);
 
   step = 'play';
   console.log(step);
@@ -172,6 +228,10 @@ try {
   await host.locator('[data-answer]').first().waitFor({ timeout: 15000 });
   await guest.locator('[data-answer]').first().waitFor({ timeout: 15000 });
   check(true, 'both players got the first question');
+  {
+    const opts = (await host.locator('[data-answer]').allInnerTexts()).map((t) => t.trim());
+    check(opts.every((o) => ['der', 'die', 'das'].includes(o)), `article-only room asks article questions (${opts.join('/')})`);
+  }
   await shot(host, '03-question');
   await invited.locator('[data-answer]').first().waitFor({ timeout: 15000 });
 
@@ -179,7 +239,6 @@ try {
   console.log(step);
   const adminSid = await apiLogin(ADMIN, 'Admin');
   const roomId = new URL(host.url()).pathname.split('/').pop();
-  const minaId = (await (await fetch(`${API}/api/auth/me`, { headers: { cookie: `worts_sid=${await sidOf(invited)}` } })).json()).id;
   const kick = await fetch(`${API}/api/admin/rooms/${roomId}/kick`, { method: 'POST', headers: { cookie: `worts_sid=${adminSid}`, 'content-type': 'application/json' }, body: JSON.stringify({ userId: minaId }) });
   check(kick.ok, 'admin kick accepted');
   await invited.waitForURL((u) => u.pathname === '/', { timeout: 10000 });
@@ -200,6 +259,19 @@ try {
   await host.getByRole('button', { name: 'بررسی هوشمند' }).click();
   await sleep(1200);
   await shot(host, '05-review');
+  await host.goBack();
+  await host.locator('[data-rematch]').waitFor({ timeout: 5000 });
+  check(/\/room\//.test(host.url()), 'back from the review returns to the results of the same room');
+
+  step = 'another round in the same room';
+  console.log(step);
+  const roomPath = new URL(host.url()).pathname;
+  await guest.locator('[data-rematch]').click();
+  await host.locator('[data-rematch-note], [data-rematch-banner]').first().waitFor({ timeout: 8000 });
+  await guest.getByRole('button', { name: /شروع بازی|منتظر/ }).first().waitFor({ timeout: 8000 }).catch(() => undefined);
+  check(new URL(guest.url()).pathname === roomPath && new URL(host.url()).pathname === roomPath, 'both players are back in the same room');
+  await sleep(600);
+  await shot(host, '05-rematch-lobby');
 
   step = 'friends by 6-digit code';
   console.log(step);
@@ -263,10 +335,13 @@ try {
   await guest.waitForURL(/\/room\//);
   check(new URL(guest.url()).pathname === new URL(host.url()).pathname, 'invited friend joined the private room without the code');
   await host.getByText('Reza').first().waitFor();
-  await guest.getByRole('button', { name: 'خروج' }).click();
-  await guest.waitForURL((u) => u.pathname === '/');
-  await host.getByRole('button', { name: 'خروج' }).click();
+  step = 'host leaves: the room closes for everyone';
+  console.log(step);
+  await host.locator('[data-room-exit]').click();
+  await host.locator('[data-confirm-close]').click();
   await host.waitForURL((u) => u.pathname === '/');
+  await guest.waitForURL((u) => u.pathname === '/', { timeout: 10000 });
+  check(true, 'guest is released when the host closes the room');
   await guest.goto(`${WEB}/chats`);
   await guest.locator('[data-chat-item]').first().waitFor();
   check((await guest.locator('[data-chat-item]').count()) >= 2, 'chat list shows private and room chats');
@@ -324,6 +399,12 @@ try {
   step = 'admin';
   console.log(step);
   const admin = await phonePage(adminSid);
+  await admin.goto(`${WEB}/`);
+  await sleep(2000);
+  while (await admin.locator('[data-announcement-ok]').count()) {
+    await admin.locator('[data-announcement-ok]').click();
+    await sleep(600);
+  }
   for (const path of ['/admin', '/admin/users', '/admin/questions', '/admin/words', '/admin/chats']) {
     await admin.goto(`${WEB}${path}`);
     await admin.getByText('پنل مدیریت').waitFor();
@@ -331,11 +412,59 @@ try {
     check(true, `${path} opens for admin`);
   }
   await admin.locator('[data-admin-chat]').first().waitFor();
+  const firstChat = await admin.locator('[data-admin-chat]').first().getAttribute('data-admin-chat');
   await admin.locator('[data-admin-chat]').first().click();
   await admin.locator('[data-msg]').first().waitFor();
   await sleep(700);
   check(true, 'admin can open and read any chat');
   await shot(admin, '14-admin-chats');
+  await admin.getByLabel('متن پیام').fill('سلام، اینجا مدیر است 👋');
+  await admin.keyboard.press('Enter');
+  await admin.locator('[data-admin-msg]').first().waitFor({ timeout: 8000 });
+  check(true, 'admin writes in any chat as «مدیر Frage»');
+  await admin.locator('[data-admin-delete-chat]').click();
+  await admin.locator('[data-confirm-delete-chat]').click();
+  await admin.locator(`[data-admin-chat="${firstChat}"]`).waitFor({ state: 'detached', timeout: 8000 });
+  await admin.reload();
+  await admin.locator('[data-admin-chat]').first().waitFor();
+  check((await admin.locator(`[data-admin-chat="${firstChat}"]`).count()) === 0, 'admin deleted the whole chat (gone after a reload too)');
+
+  step = 'admin deletes a room from the home list';
+  console.log(step);
+  await guest.goto(`${WEB}/`);
+  await guest.getByRole('button', { name: 'ساخت اتاق' }).first().click();
+  await guest.locator('[data-sheet-body] input').first().fill(`Raum ${run}`);
+  await guest.locator('[data-create-room]').click();
+  await guest.waitForURL(/\/room\//);
+  await admin.goto(`${WEB}/`);
+  const card = admin.locator('[data-lobby-room]').filter({ hasText: `Raum ${run}` });
+  await card.waitFor({ timeout: 8000 });
+  check(true, 'new room shows up in the live room list');
+  await admin.locator(`[data-home-delete-room="${await card.getAttribute('data-lobby-room')}"]`).click();
+  await sleep(400);
+  await shot(admin, '17-admin-delete-room');
+  await admin.locator('[data-confirm-delete-room]').click();
+  await card.waitFor({ state: 'detached', timeout: 8000 });
+  await guest.waitForURL((u) => u.pathname === '/', { timeout: 10000 });
+  check(true, 'deleted room left the list and its player was released');
+
+  step = 'admin announcement';
+  console.log(step);
+  await admin.goto(`${WEB}/admin/announcements`);
+  await admin.locator('[data-ann-title]').fill('مسابقه آخر هفته');
+  await admin.locator('[data-ann-body]').fill('جمعه ساعت ۲۰ مسابقه بزرگ داریم!');
+  await admin.locator('[data-ann-send]').click();
+  await admin.locator('[data-ann-confirm]').click();
+  const ann = guest.locator('[data-app-dialog="announcement"]');
+  await ann.waitFor({ timeout: 10000 });
+  await sleep(500);
+  await shot(guest, '16-announcement');
+  check(/مسابقه آخر هفته/.test(await ann.innerText()), 'existing user sees the admin announcement live');
+  await guest.locator('[data-announcement-ok]').click();
+  await ann.waitFor({ state: 'detached' });
+  await guest.reload();
+  await sleep(2500);
+  check((await ann.count()) === 0, 'announcement is shown only once');
   await admin.goto(`${WEB}/admin/words`);
   await admin.getByText('پنل مدیریت').waitFor();
   await sleep(800);
@@ -346,6 +475,8 @@ try {
   console.log('UI E2E OK');
 } catch (e) {
   console.error('UI E2E FAILED:', e.message);
+  let i = 0;
+  for (const ctx of browser.contexts()) for (const pg of ctx.pages()) await pg.screenshot({ path: `${SHOTS}/fail-${i++}.png` }).catch(() => undefined);
   if (errors.length) console.error(errors.join('\n'));
   process.exitCode = 1;
 } finally {

@@ -3,15 +3,17 @@ import clsx from 'clsx';
 import { AnimatePresence, motion } from 'motion/react';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
-import { AdminShell, inputCls } from '@/components/admin/AdminShell';
+import { AdminShell } from '@/components/admin/AdminShell';
 import { Avatar } from '@/components/Avatar';
 import { ILock, IGlobe } from '@/components/Icons';
 import { useAuth, useToast } from '@/components/providers';
-import { LevelBadge, Segmented, Sheet, Spinner, Toggle } from '@/components/ui';
+import { LevelBadge } from '@/components/ui';
+import { CreateRoomSheet } from '@/components/CreateRoomSheet';
+import { DeleteRoomSheet } from '@/components/admin/DeleteRoomSheet';
 import { api, errMsg } from '@/lib/api';
 import { ago, fa } from '@/lib/fa';
 import { getSocket } from '@/lib/socket';
-import { LEVELS, MODE_INFO, type Level, type RoomState } from '@/lib/types';
+import { MODE_INFO, type RoomState } from '@/lib/types';
 
 interface Online { id: string; displayName: string; avatar: string; phone: string; since: number; roomId?: string | null }
 interface Overview { online: Online[]; rooms: RoomState[]; stats: { users: number; questions: number; words: number; gamesToday: number; newUsersToday: number } }
@@ -57,16 +59,7 @@ export default function AdminDashboard() {
       toast(errMsg(e), 'error');
     }
   }
-  async function close(roomId: string) {
-    if (!confirm('این اتاق بسته شود؟')) return;
-    try {
-      await api(`/admin/rooms/${roomId}/close`, { method: 'POST' });
-      toast('اتاق بسته شد', 'success');
-      load();
-    } catch (e) {
-      toast(errMsg(e), 'error');
-    }
-  }
+  const [closing, setClosing] = useState<RoomState | null>(null);
 
   const stats = data
     ? [
@@ -116,7 +109,7 @@ export default function AdminDashboard() {
                               {r.code && <span className="chip de bg-accent-400/15 text-accent-600">کد {r.code}</span>}
                             </div>
                           </div>
-                          <span className={clsx('chip', r.status === 'WAITING' ? 'bg-emerald-100 text-emerald-700' : 'bg-accent-400/20 text-accent-600')}>{r.status === 'WAITING' ? 'در انتظار' : 'در حال بازی'}</span>
+                          <span className={clsx('chip', r.status === 'WAITING' ? 'bg-emerald-100 text-emerald-700' : r.status === 'FINISHED' ? 'bg-slate-100 text-slate-600' : 'bg-accent-400/20 text-accent-600')}>{r.status === 'WAITING' ? 'در انتظار' : r.status === 'FINISHED' ? 'بین دو دست' : 'در حال بازی'}</span>
                         </div>
                         <div className="mt-3 space-y-2">
                           {r.players.map((p) => (
@@ -131,7 +124,7 @@ export default function AdminDashboard() {
                         <div className="mt-4 flex gap-2">
                           <button onClick={() => router.push(`/room/${r.id}`)} className="btn flex-1 bg-brand-50 py-2 text-sm text-brand-700">ورود / نظارت</button>
                           <button onClick={() => setEdit(r)} className="btn flex-1 bg-slate-100 py-2 text-sm text-slate-700">ویرایش</button>
-                          <button onClick={() => close(r.id)} className="btn bg-rose-50 px-3 py-2 text-sm text-bad">بستن</button>
+                          <button onClick={() => setClosing(r)} className="btn bg-rose-50 px-3 py-2 text-sm text-bad" data-admin-delete-room={r.id}>حذف</button>
                         </div>
                       </motion.div>
                     ))}
@@ -170,55 +163,9 @@ export default function AdminDashboard() {
           </div>
         </>
       )}
-      <EditRoomSheet room={edit} onClose={() => setEdit(null)} onSaved={load} />
+      <CreateRoomSheet open={!!edit} onClose={() => (setEdit(null), load())} edit={edit ?? undefined} />
+      <DeleteRoomSheet room={closing} onClose={() => setClosing(null)} onDone={load} />
     </AdminShell>
   );
 }
 
-function EditRoomSheet({ room, onClose, onSaved }: { room: RoomState | null; onClose: () => void; onSaved: () => void }) {
-  const [name, setName] = useState('');
-  const [level, setLevel] = useState<Level>('A1');
-  const [isPrivate, setPrivate] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const toast = useToast();
-  const [prevRoom, setPrevRoom] = useState<typeof room>(null);
-  if (room !== prevRoom) {
-    setPrevRoom(room);
-    if (room) {
-      setName(room.name);
-      setLevel(room.level);
-      setPrivate(room.isPrivate);
-    }
-  }
-  async function save() {
-    if (!room) return;
-    setBusy(true);
-    try {
-      await api(`/admin/rooms/${room.id}`, { method: 'PATCH', body: { name, level, isPrivate } });
-      toast('ذخیره شد', 'success');
-      onSaved();
-      onClose();
-    } catch (e) {
-      toast(errMsg(e), 'error');
-    } finally {
-      setBusy(false);
-    }
-  }
-  const waiting = room?.status === 'WAITING';
-  return (
-    <Sheet open={!!room} onClose={onClose} title="ویرایش اتاق">
-      <div className="space-y-4">
-        <input className={inputCls} value={name} onChange={(e) => setName(e.target.value)} />
-        <div className={clsx(!waiting && 'pointer-events-none opacity-50')}>
-          <Segmented layoutId="adm-level" value={level} onChange={setLevel} options={LEVELS.map((l) => ({ value: l, label: <span className="de">{l}</span> }))} />
-        </div>
-        <div className={clsx('flex items-center justify-between', !waiting && 'pointer-events-none opacity-50')}>
-          <span className="font-bold">اتاق خصوصی</span>
-          <Toggle checked={isPrivate} onChange={setPrivate} />
-        </div>
-        {!waiting && <p className="text-xs text-slate-500">سطح و خصوصی بودن فقط قبل از شروع بازی قابل تغییر است.</p>}
-        <button className="btn-primary w-full" disabled={busy} onClick={save}>{busy ? <Spinner /> : 'ذخیره'}</button>
-      </div>
-    </Sheet>
-  );
-}
