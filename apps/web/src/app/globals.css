@@ -138,3 +138,15 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* leaderboard rows: a light rise for the first rows only (long lists stay smooth to scroll) */
+@keyframes lb-rise {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+.lb-rise {
+  animation: lb-rise 0.4s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .lb-rise { animation: none; }
+}

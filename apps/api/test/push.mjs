@@ -50,7 +50,7 @@ async function login(phone, name, withSocket = true) {
     await new Promise((res, rej) => (socket.once('connect', res), socket.once('connect_error', rej)));
     emit = (ev, data) => new Promise((res) => socket.emit(ev, data, res));
   }
-  return { me, call, socket, emit };
+  return { me, cookie, call, socket, emit };
 }
 
 // ── the receiving browser: its own keys, as a real push subscription has ──
@@ -141,8 +141,14 @@ try {
   await reza.call('POST', '/rooms/by-code', { code: room.code });
   const results = new Promise((res) => sara.socket.once('game:results', res));
   await expectPush('game started', /بازی شروع شد/, async () => assert.ok((await sara.emit('room:start', { roomId: room.id })).ok));
+  // Reza comes back to the app for the round (a player whose app stays closed mid-round is let go),
+  // then closes it again once the results are out
+  const rezaApp = io(API, { extraHeaders: { cookie: reza.cookie }, transports: ['websocket'] });
+  await new Promise((res, rej) => (rezaApp.once('connect', res), rezaApp.once('connect_error', rej)));
   // nobody answers: each question closes after its 3 seconds
   await results;
+  rezaApp.close();
+  await sleep(300);
   await expectPush('another round', /دست|دوباره/, async () => assert.ok((await sara.emit('room:rematch', { roomId: room.id })).ok));
   await expectPush('room closed by its host', /بسته/, () => sara.emit('room:leave', { roomId: room.id }));
 

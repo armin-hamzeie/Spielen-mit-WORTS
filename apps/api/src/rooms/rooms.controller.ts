@@ -103,7 +103,7 @@ export class RoomsController {
     return this.game.startSolo(user, 'PRACTICE', user.preferredLevel, qs, Math.max(60, qs.length * 20));
   }
 
-  // ── daily challenge: the same 7 questions for everyone at a level, once a day ──
+  // ── daily challenge: 7 fresh random questions a day; nothing answered correctly in an earlier daily comes back ──
 
   @Get('daily')
   async dailyStatus(@CurrentUser() user: User) {
@@ -141,23 +141,30 @@ export class RoomsController {
   async daily(@CurrentUser() user: User) {
     const status = await this.dailyStatus(user);
     if (status.played) throw new ConflictException({ message: 'چالش امروز را انجام داده‌ای. فردا دوباره بیا!', code: 'DONE' });
-    // deterministic per day+level: build once and cache the set in the first daily room's snapshot
-    const [first] = await this.db
-      .select({ questions: rooms.questions })
-      .from(rooms)
-      .where(and(eq(rooms.kind, 'DAILY'), eq(rooms.dailyDate, status.date), eq(rooms.level, user.preferredLevel), sql`${rooms.questions} is not null`))
-      .limit(1);
-    const qs =
-      first?.questions ??
-      (await this.bank.build(user.preferredLevel, {
-        mode: 'CLASSIC',
-        types: ['VOCAB', 'GRAMMAR', 'ARTICLE', 'DE_FA', 'FA_DE'],
-        questionCount: 7,
-        durationSec: 150,
-        maxPlayers: 1,
-      }));
+    // a new random set for this player: questions whose last daily answer was correct are not asked again;
+    // ones answered wrong (or left unanswered) may come back so they can be learned
+    const mastered = await this.dailyMastered(user.id);
+    const qs = await this.bank.build(
+      user.preferredLevel,
+      { mode: 'CLASSIC', types: ['VOCAB', 'GRAMMAR', 'ARTICLE', 'DE_FA', 'FA_DE'], questionCount: 7, durationSec: 150, maxPlayers: 1 },
+      mastered,
+    );
     if (qs.length < 3) throw new ConflictException({ message: 'برای این سطح هنوز سوال کافی نیست', code: 'NO_QUESTIONS' });
     return this.game.startSolo(user, 'DAILY', user.preferredLevel, qs, 150, status.date);
+  }
+
+  /** keys whose most recent answer in a daily challenge was correct */
+  private async dailyMastered(userId: string) {
+    const res = await this.db.execute<{ key: string }>(sql`
+      select key from (
+        select distinct on (a->>'key') a->>'key' as key, (a->>'correct')::boolean as correct
+        from room_players rp
+        join rooms r on r.id = rp.room_id
+        cross join lateral jsonb_array_elements(rp.answers) a
+        where rp.user_id = ${userId} and r.kind = 'DAILY'
+        order by a->>'key', r.created_at desc
+      ) last where correct`);
+    return new Set(res.rows.map((r) => r.key));
   }
 
   // ── global leaderboard ──
@@ -165,30 +172,48 @@ export class RoomsController {
   @Get('leaderboard')
   async leaderboard(@CurrentUser() user: User) {
     const top = await this.db
-      .select({ id: users.id, displayName: users.displayName, avatar: users.avatar, xp: users.xp, gamesPlayed: users.gamesPlayed })
+      .select({ id: users.id, displayName: users.displayName, avatar: users.avatar, xp: users.xp, level: users.preferredLevel, streak: users.streak, lastDailyDate: users.lastDailyDate, games: users.gamesPlayed })
       .from(users)
       .where(and(eq(users.status, 'ACTIVE'), gt(users.gamesPlayed, 0)))
       .orderBy(desc(users.xp), asc(users.createdAt))
-      .limit(50);
-    const [{ ahead }] = await this.db
-      .select({ ahead: sql<number>`count(*)::int` })
-      .from(users)
-      .where(and(eq(users.status, 'ACTIVE'), gt(users.xp, user.xp)));
-    // weekly: XP earned in the last 7 days
-    const weekly = await this.db
+      .limit(100);
+    const [{ ahead, players }] = await this.db
       .select({
-        id: users.id,
-        displayName: users.displayName,
-        avatar: users.avatar,
-        xp: sql<number>`sum(${roomPlayers.xpGained})::int`,
+        ahead: sql<number>`(count(*) filter (where ${users.xp} > ${user.xp}))::int`,
+        players: sql<number>`(count(*) filter (where ${users.gamesPlayed} > 0))::int`,
       })
+      .from(users)
+      .where(eq(users.status, 'ACTIVE'));
+    // weekly: XP earned in the last 7 days
+    const weekXp = sql<number>`sum(${roomPlayers.xpGained})::int`;
+    const weekly = await this.db
+      .select({ id: users.id, displayName: users.displayName, avatar: users.avatar, xp: weekXp, level: users.preferredLevel, streak: users.streak, lastDailyDate: users.lastDailyDate, games: sql<number>`count(*)::int` })
       .from(roomPlayers)
       .innerJoin(users, eq(users.id, roomPlayers.userId))
       .where(and(gt(roomPlayers.joinedAt, sql`now() - interval '7 days'`), eq(users.status, 'ACTIVE')))
       .groupBy(users.id)
-      .orderBy(desc(sql`sum(${roomPlayers.xpGained})`))
-      .limit(50);
-    return { top, weekly, me: { id: user.id, xp: user.xp, rank: ahead + 1 }, tz: TZ };
+      .having(sql`sum(${roomPlayers.xpGained}) > 0`)
+      .orderBy(desc(sql`sum(${roomPlayers.xpGained})`), asc(users.createdAt))
+      .limit(100);
+    // my place this week, also when I am outside the top 100
+    const res = await this.db.execute<{ xp: number; ahead: number; players: number }>(sql`
+      with w as (
+        select rp.user_id, sum(rp.xp_gained)::int as xp from room_players rp join users u on u.id = rp.user_id
+        where rp.joined_at > now() - interval '7 days' and u.status = 'ACTIVE' group by rp.user_id having sum(rp.xp_gained) > 0
+      )
+      select coalesce((select xp from w where user_id = ${user.id}), 0)::int as xp,
+        (select count(*) from w where xp > coalesce((select xp from w where user_id = ${user.id}), 0))::int as ahead,
+        (select count(*) from w)::int as players`);
+    const wk = res.rows[0] ?? { xp: 0, ahead: 0, players: 0 };
+    // a streak only counts while it is alive (played today or yesterday)
+    const live = <R extends { streak: number; lastDailyDate: string | null }>({ lastDailyDate, ...r }: R) => ({ ...r, streak: this.effectiveStreak({ ...r, lastDailyDate } as unknown as User) });
+    return {
+      top: top.map(live),
+      weekly: weekly.map(live),
+      me: { id: user.id, xp: user.xp, rank: ahead + 1, players },
+      meWeekly: { xp: Number(wk.xp), rank: wk.xp > 0 ? Number(wk.ahead) + 1 : null, players: Number(wk.players) },
+      tz: TZ,
+    };
   }
 
   // ── profile stats ──

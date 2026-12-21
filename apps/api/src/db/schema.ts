@@ -259,6 +259,8 @@ export const conversationMembers = pgTable(
       .references(() => users.id, { onDelete: 'cascade' }),
     /** id of the last message this member has seen */
     lastReadId: bigint('last_read_id', { mode: 'number' }).notNull().default(0),
+    /** «حذف گفتگو» for this member only: messages up to this id are hidden from them */
+    clearedId: bigint('cleared_id', { mode: 'number' }).notNull().default(0),
     joinedAt: timestamp('joined_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.conversationId, t.userId] }), index('conversation_members_user_idx').on(t.userId)],

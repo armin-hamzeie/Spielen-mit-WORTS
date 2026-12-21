@@ -1,7 +1,7 @@
 'use client';
 import clsx from 'clsx';
 import { AnimatePresence, motion } from 'motion/react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { fa } from '@/lib/fa';
 import { MODE_INFO, TYPE_LABEL, type RoomState } from '@/lib/types';
 import { Avatar } from '../Avatar';
@@ -9,7 +9,7 @@ import { InviteFriendsSheet } from '../FriendPicker';
 import { ICopy, ICrown, IEdit, IGlobe, ILock, IShare, IUserPlus } from '../Icons';
 import { CreateRoomSheet } from '../CreateRoomSheet';
 import { PlayerSheet, type SheetPlayer } from './PlayerSheet';
-import { useToast } from '../providers';
+import { useAuth, useToast } from '../providers';
 import { LevelBadge, Spinner } from '../ui';
 import { buzz } from '@/lib/feedback';
 
@@ -59,6 +59,11 @@ export function WaitingLobby({ room, meId, code, isAdmin, onStart, starting, onK
               ? ' · همه نوع، تصادفی'
               : ''}
         </p>
+        {room.closesAt && (
+          <div>
+            <CloseCountdown at={room.closesAt} isHost={isHost} />
+          </div>
+        )}
         {(isHost || isAdmin) && (
           <motion.button whileTap={{ scale: 0.96 }} onClick={() => setEditOpen(true)} className="mt-3 inline-flex items-center gap-1.5 rounded-full glass px-4 py-1.5 text-sm font-bold" data-edit-room>
             <IEdit size={16} /> ویرایش تنظیمات اتاق
@@ -184,5 +189,25 @@ export function WaitingLobby({ room, meId, code, isAdmin, onStart, starting, onK
         )}
       </div>
     </div>
+  );
+}
+
+/** A waiting room closes by itself if nobody starts the game in time: show how long is left. */
+function CloseCountdown({ at, isHost }: { at: number; isHost: boolean }) {
+  const { now } = useAuth();
+  const [left, setLeft] = useState(() => Math.max(0, at - now()));
+  useEffect(() => {
+    const t = setInterval(() => setLeft(Math.max(0, at - now())), 1000);
+    return () => clearInterval(t);
+  }, [at, now]);
+  const sec = Math.ceil(left / 1000);
+  const urgent = sec <= 60;
+  return (
+    <p
+      data-close-countdown
+      className={clsx('mx-auto mt-3 inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold transition-colors', urgent ? 'bg-accent-500/90 text-white' : 'bg-white/10 text-white/75')}
+    >
+      ⏳ {isHost ? 'تا' : 'اگر بازی تا'} <span dir="ltr">{fa(`${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`)}</span> {isHost ? 'دیگر شروع کن، وگرنه اتاق بسته می‌شود' : 'شروع نشود، اتاق بسته می‌شود'}
+    </p>
   );
 }

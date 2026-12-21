@@ -119,7 +119,16 @@ export function useRoom(roomId: string) {
     };
     const onClosed = (d: { roomId: string; reason: string }) => {
       if (d.roomId !== roomId) return;
-      const msg = d.reason === 'ADMIN' ? 'این اتاق توسط مدیر حذف شد' : d.reason === 'HOST_LEFT' ? 'سازنده از اتاق خارج شد و اتاق بسته شد' : 'اتاق بسته شد';
+      const msg =
+        d.reason === 'ADMIN'
+          ? 'این اتاق توسط مدیر حذف شد'
+          : d.reason === 'HOST_LEFT'
+            ? 'سازنده از اتاق خارج شد و اتاق بسته شد'
+            : d.reason === 'NOT_STARTED'
+              ? 'بازی ۵ دقیقه شروع نشد و اتاق بسته شد'
+              : d.reason === 'IDLE'
+                ? 'اتاق مدتی بی‌استفاده ماند و بسته شد'
+                : 'اتاق بسته شد';
       // results stay readable after the room closes; elsewhere go home
       if (statusRef.current === 'FINISHED') {
         setClosed(msg);
@@ -127,6 +136,24 @@ export function useRoom(roomId: string) {
       }
       toast(msg);
       router.replace('/');
+    };
+    // another player left mid-round or closed the app: the round goes on without them
+    const onGone = (d: { roomId: string; user: { id: string; displayName: string }; reason: 'LEFT' | 'OFFLINE' }) => {
+      if (d.roomId !== roomId) return;
+      if (d.user.id === me.id) {
+        // my connection was gone too long: in the waiting room I was released
+        if (statusRef.current !== 'PLAYING' && statusRef.current !== 'COUNTDOWN') {
+          toast('اتصالت مدتی قطع بود و از اتاق خارج شدی');
+          router.replace('/');
+        }
+        return;
+      }
+      const inGame = statusRef.current === 'PLAYING' || statusRef.current === 'COUNTDOWN';
+      toast(
+        d.reason === 'LEFT'
+          ? `«${d.user.displayName}» از بازی خارج شد${inGame ? '؛ بازی برای بقیه ادامه دارد' : ''}`
+          : `«${d.user.displayName}» اپ را بست و از ${inGame ? 'بازی' : 'اتاق'} خارج شد${inGame ? '؛ نتایج منتظرش نمی‌ماند' : ''}`,
+      );
     };
     const onRematch = (d: { roomId: string; by: { id: string; displayName: string } }) => d.roomId === roomId && setRematch({ by: d.by });
 
@@ -141,6 +168,7 @@ export function useRoom(roomId: string) {
     s.on('room:kicked', onKicked);
     s.on('room:closed', onClosed);
     s.on('room:rematch', onRematch);
+    s.on('room:player-gone', onGone);
     // (re)join on every connect so a dropped connection resumes exactly where it was
     s.on('connect', join);
     // eslint-disable-next-line react-hooks/set-state-in-effect -- joining syncs with the socket server
@@ -157,6 +185,7 @@ export function useRoom(roomId: string) {
       s.off('room:kicked', onKicked);
       s.off('room:closed', onClosed);
       s.off('room:rematch', onRematch);
+      s.off('room:player-gone', onGone);
       s.off('connect', join);
     };
   }, [me, roomId, join, now, router, toast]);

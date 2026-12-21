@@ -7,7 +7,7 @@ import { Avatar } from '@/components/Avatar';
 import { IChat, ICopy, IShare, ITrash, IUserPlus } from '@/components/Icons';
 import { useAuth, useToast } from '@/components/providers';
 import { PushSetting } from '@/components/PushSetting';
-import { Empty, Header, Screen, Sheet, Spinner } from '@/components/ui';
+import { Dialog, Empty, Header, Screen, Sheet, Spinner } from '@/components/ui';
 import { api, errMsg } from '@/lib/api';
 import { ago, fa, faNum } from '@/lib/fa';
 import { getSocket } from '@/lib/socket';
@@ -275,7 +275,7 @@ function AddFriendSheet({ open, onClose, onAdded }: { open: boolean; onClose: ()
   }
 
   return (
-    <Sheet open={open} onClose={onClose} title="افزودن دوست">
+    <Dialog open={open} onClose={onClose} title="افزودن دوست" icon="🤝">
       <p className="text-center text-sm leading-7 text-slate-500">کد ۶ رقمی دوستت را وارد کن. او را در صفحه «دوستان» خودش می‌بیند.</p>
       <label className="relative mx-auto mt-5 flex w-fit gap-1.5" dir="ltr" onClick={() => input.current?.focus()}>
         {Array.from({ length: 6 }).map((_, i) => (
@@ -309,6 +309,6 @@ function AddFriendSheet({ open, onClose, onAdded }: { open: boolean; onClose: ()
       <button className="btn-primary mt-5 w-full" disabled={busy || code.length !== 6} onClick={() => submit()}>
         {busy ? <Spinner /> : 'افزودن'}
       </button>
-    </Sheet>
+    </Dialog>
   );
 }

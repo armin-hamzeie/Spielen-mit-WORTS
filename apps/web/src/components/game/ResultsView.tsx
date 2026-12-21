@@ -2,6 +2,7 @@
 import confetti from 'canvas-confetti';
 import { cue } from '@/lib/feedback';
 import { motion } from 'motion/react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
@@ -105,6 +106,7 @@ export function ResultsView({
               <Stat label="امتیاز تجربه" value={faSigned(mine.xpGained)} accent />
             </motion.div>
           )}
+          {mine && mine.total > mine.correct && <MistakesNudge wrong={mine.total - mine.correct} practice={room.kind === 'PRACTICE'} />}
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ delay: 1.4 }} className="mt-auto grid gap-2.5 px-5 pt-6">
             {note ? (
               <p className="rounded-2xl bg-white/15 px-4 py-3 text-center text-sm font-bold" data-room-closed-note>{note}</p>
@@ -147,6 +149,30 @@ export function ResultsView({
         </div>
       )}
     </div>
+  );
+}
+
+/** After a round with mistakes: they are in the notebook (profile › دفتر اشتباه‌ها); go learn them. */
+function MistakesNudge({ wrong, practice }: { wrong: number; practice: boolean }) {
+  return (
+    <motion.div initial={{ opacity: 0, y: 16, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ delay: 1.6, type: 'spring', stiffness: 300, damping: 26 }} className="mx-4 mt-3">
+      <Link href="/mistakes" className="flex items-center gap-3 rounded-3xl bg-white p-3.5 text-slate-800 shadow-soft active:scale-[0.99]" data-mistakes-nudge>
+        <motion.span
+          animate={{ rotate: [0, -8, 8, -4, 0] }}
+          transition={{ delay: 2.2, duration: 0.7 }}
+          className="grid size-11 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-accent-400 to-accent-500 text-xl shadow-md shadow-accent-500/30"
+        >
+          📒
+        </motion.span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-extrabold text-brand-800">
+            {practice ? `${fa(wrong)} سؤال هنوز جا نیفتاده` : `${fa(wrong)} اشتباه به دفترت اضافه شد`}
+          </span>
+          <span className="mt-0.5 block text-xs leading-5 text-slate-500">در پروفایل › «دفتر اشتباه‌ها» مرورشان کن تا یادشان بگیری</span>
+        </span>
+        <span className="shrink-0 rounded-full bg-brand-50 px-3 py-1.5 text-xs font-extrabold text-brand-700">مرور</span>
+      </Link>
+    </motion.div>
   );
 }
 

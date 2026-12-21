@@ -103,6 +103,12 @@ export class SocialController {
     return this.chat.detail(id, req.user.id, req.isAdmin);
   }
 
+  /** removes the chat from my own list (only for me) */
+  @Delete('chats/:id')
+  clear(@CurrentUser() user: User, @Param('id', ParseUUIDPipe) id: string) {
+    return this.chat.clearForMe(user.id, id);
+  }
+
   @Get('chats/:id/messages')
   messages(@Req() req: AuthedRequest, @Param('id', ParseUUIDPipe) id: string, @Query() q: unknown) {
     return this.chat.messagesFor(id, req.user.id, req.isAdmin, parse(cursorSchema, q));
