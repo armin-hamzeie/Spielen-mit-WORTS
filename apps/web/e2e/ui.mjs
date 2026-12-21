@@ -395,7 +395,7 @@ try {
       // long list: scroll to the very end; the last row must be reachable and nothing wider than the screen
       await host.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
       await sleep(700);
-      const last = await host.locator('[data-lb-row]').last().boundingBox();
+      const last = rows ? await host.locator('[data-lb-row]').last().boundingBox() : null;
       const vp = host.viewportSize();
       check(rows < 1 || (last && last.y + last.height <= vp.height), `leaderboard scrolls to its last row (${rows + 3} players)`);
       const wide = await host.evaluate(() => [...document.querySelectorAll('[data-leaderboard] *, [data-lb-list] *')].filter((e) => e.getBoundingClientRect().right > innerWidth + 1).length);
