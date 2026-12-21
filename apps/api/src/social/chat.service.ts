@@ -103,18 +103,18 @@ export class ChatService {
   /** Members (or the admin) may read; returns whether the viewer is a member. */
   private async access(conversationId: string, userId: string, isAdmin: boolean) {
     const [m] = await this.db
-      .select({ u: conversationMembers.userId })
+      .select({ u: conversationMembers.userId, clearedId: conversationMembers.clearedId })
       .from(conversationMembers)
       .where(and(eq(conversationMembers.conversationId, conversationId), eq(conversationMembers.userId, userId)));
     if (!m && !isAdmin) throw new ForbiddenException({ message: 'شما عضو این گفتگو نیستید', code: 'NOT_MEMBER' });
-    return !!m;
+    return { isMember: !!m, floor: m?.clearedId ?? 0 };
   }
 
   /** Header + members + the latest page of messages. */
   async detail(conversationId: string, userId: string, isAdmin: boolean) {
-    const isMember = await this.access(conversationId, userId, isAdmin);
+    const { isMember, floor } = await this.access(conversationId, userId, isAdmin);
     const c = await this.conversation(conversationId);
-    const [members, page] = await Promise.all([this.members(conversationId), this.page(conversationId, {})]);
+    const [members, page] = await Promise.all([this.members(conversationId), this.page(conversationId, {}, floor)]);
     const online = await this.presence.onlineSet(members.map((m) => m.id));
     let canSend = isMember;
     if (c.kind === 'DIRECT' && isMember) {
@@ -135,13 +135,14 @@ export class ChatService {
     };
   }
 
-  async page(conversationId: string, opts: { before?: number; after?: number; limit?: number }) {
+  /** `floor`: the viewer cleared the chat up to this message id (they only see newer ones). */
+  async page(conversationId: string, opts: { before?: number; after?: number; limit?: number }, floor = 0) {
     const limit = Math.min(opts.limit ?? PAGE, 100);
     if (opts.after !== undefined) {
       const rows = await this.db
         .select()
         .from(messages)
-        .where(and(eq(messages.conversationId, conversationId), gt(messages.id, opts.after)))
+        .where(and(eq(messages.conversationId, conversationId), gt(messages.id, Math.max(opts.after, floor))))
         .orderBy(messages.id)
         .limit(200);
       return { messages: rows.map(toPublicMessage), hasMore: false };
@@ -149,7 +150,7 @@ export class ChatService {
     const rows = await this.db
       .select()
       .from(messages)
-      .where(and(eq(messages.conversationId, conversationId), opts.before ? lt(messages.id, opts.before) : undefined))
+      .where(and(eq(messages.conversationId, conversationId), gt(messages.id, floor), opts.before ? lt(messages.id, opts.before) : undefined))
       .orderBy(desc(messages.id))
       .limit(limit + 1);
     const hasMore = rows.length > limit;
@@ -157,8 +158,28 @@ export class ChatService {
   }
 
   async messagesFor(conversationId: string, userId: string, isAdmin: boolean, opts: { before?: number; after?: number }) {
-    await this.access(conversationId, userId, isAdmin);
-    return this.page(conversationId, opts);
+    const { floor } = await this.access(conversationId, userId, isAdmin);
+    return this.page(conversationId, opts, floor);
+  }
+
+  /**
+   * «حذف گفتگو» from the user's own chats page: hides the conversation and its messages for this user
+   * only (the others keep theirs). A new message later brings it back, showing only what came after.
+   */
+  async clearForMe(userId: string, conversationId: string) {
+    const [last] = await this.db
+      .select({ id: sql<number>`coalesce(max(${messages.id}), 0)` })
+      .from(messages)
+      .where(eq(messages.conversationId, conversationId));
+    const upTo = Number(last?.id ?? 0);
+    const res = await this.db
+      .update(conversationMembers)
+      .set({ clearedId: upTo, lastReadId: sql`greatest(${conversationMembers.lastReadId}, ${upTo})` })
+      .where(and(eq(conversationMembers.conversationId, conversationId), eq(conversationMembers.userId, userId)))
+      .returning({ u: conversationMembers.userId });
+    if (!res.length) throw new ForbiddenException({ message: 'شما عضو این گفتگو نیستید', code: 'NOT_MEMBER' });
+    this.rt.toUser(userId, 'chat:cleared', { conversationId });
+    return { ok: true };
   }
 
   /** The user's chats, newest first, with last message and unread count. */
@@ -179,12 +200,12 @@ export class ChatService {
       m_at: Date | null;
     }>(sql`
       select c.id, c.kind, c.room_id, c.title, c.created_at, c.last_message_at, m.last_read_id,
-        (select count(*) from messages x where x.conversation_id = c.id and x.id > m.last_read_id and x.sender_id <> ${userId} and not x.deleted) as unread,
+        (select count(*) from messages x where x.conversation_id = c.id and x.id > greatest(m.last_read_id, m.cleared_id) and x.sender_id <> ${userId} and not x.deleted) as unread,
         lm.id as m_id, lm.body as m_body, lm.sender_id as m_sender, lm.deleted as m_deleted, lm.created_at as m_at
       from conversation_members m
       join conversations c on c.id = m.conversation_id
       left join lateral (select id, body, sender_id, deleted, created_at from messages where conversation_id = c.id order by id desc limit 1) lm on true
-      where m.user_id = ${userId} and c.last_message_at is not null
+      where m.user_id = ${userId} and c.last_message_at is not null and lm.id > m.cleared_id
       order by c.last_message_at desc
       limit 100`);
     const rows = res.rows;
@@ -221,7 +242,7 @@ export class ChatService {
   async unreadTotal(userId: string) {
     const res = await this.db.execute<{ n: string }>(sql`
       select count(*) as n from conversation_members m
-      join messages x on x.conversation_id = m.conversation_id and x.id > m.last_read_id and x.sender_id <> ${userId} and not x.deleted
+      join messages x on x.conversation_id = m.conversation_id and x.id > greatest(m.last_read_id, m.cleared_id) and x.sender_id <> ${userId} and not x.deleted
       where m.user_id = ${userId}`);
     return Number(res.rows[0]?.n ?? 0);
   }

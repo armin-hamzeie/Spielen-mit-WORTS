@@ -12,9 +12,9 @@ import { PushService } from '../social/push.service';
 import { PresenceService } from './presence.service';
 import { RealtimeService } from './realtime.service';
 import { ResultsService } from './results.service';
-import { COUNTDOWN_MS, FEEDBACK_MS, GRACE_MS, LivePlayer, LiveRoom, PlayerResult, Progress, PublicQuestion, REVEAL_MS } from './types';
+import { COUNTDOWN_MS, FEEDBACK_MS, GRACE_MS, LivePlayer, LiveRoom, PlayerResult, Progress, PublicQuestion, REVEAL_MS, WAIT_START_MS, FINISHED_IDLE_MS, AWAY_IN_GAME_MS, AWAY_IN_LOBBY_MS } from './types';
 
-const IDLE_ROOM_MS = 30 * 60 * 1000;
+const SWEEP_MS = Number(process.env.ROOM_SWEEP_MS) || 5_000;
 const FINISHED_KEEP_SEC = 15 * 60;
 /** speed race: points for the first correct answer of a question (nobody else scores on it) */
 const SPEED_POINTS = 100;
@@ -106,17 +106,80 @@ export class GameService implements OnApplicationBootstrap {
         else this.schedule(id, room.endsAt ?? Date.now(), () => this.finish(id));
       }
     }
-    setInterval(() => this.sweepIdle().catch(() => undefined), 60_000).unref();
+    setInterval(() => this.sweep().catch((e) => this.log.warn(`sweep failed: ${e?.message ?? e}`)), SWEEP_MS).unref();
   }
 
-  private async sweepIdle() {
+  /**
+   * Runs every few seconds over the live multiplayer rooms:
+   * - a waiting room not started within 5 minutes closes (players released);
+   * - a finished room nobody continues closes after 10 minutes;
+   * - a player whose app is closed (no connection) stops holding up a round after 20 s: the others get
+   *   their results and are told; in the waiting room they are released after 60 s, and when it is the
+   *   host, the room closes.
+   */
+  async sweep(now = Date.now()) {
     const ids = await this.redis.smembers('rooms:live');
     for (const id of ids) {
-      const room = await this.get(id);
-      if ((room?.status === 'WAITING' || room?.status === 'FINISHED') && room.kind === 'MULTI' && Date.now() - room.lastActivity > IDLE_ROOM_MS) {
-        await this.withLock(id, () => this.closeInternal(id, 'IDLE'));
+      const peek = await this.get(id);
+      if (!peek || peek.kind !== 'MULTI' || peek.status === 'CLOSED') continue;
+      await this.withLock(id, async () => {
+        const room = await this.get(id);
+        if (!room || room.kind !== 'MULTI' || room.status === 'CLOSED') return;
+        if (room.status === 'WAITING' && now - (room.waitingSince ?? room.createdAt) > WAIT_START_MS) return this.closeInternal(id, 'NOT_STARTED');
+        if (room.status === 'FINISHED' && now - room.lastActivity > FINISHED_IDLE_MS) return this.closeInternal(id, 'IDLE');
+        await this.checkAway(room, now);
+      });
+    }
+  }
+
+  /** Caller holds the room lock. */
+  private async checkAway(room: LiveRoom, now: number) {
+    const active = room.players.filter((p) => !p.left);
+    const online = await this.presence.onlineSet(active.map((p) => p.id));
+    const away = { ...(room.awaySince ?? {}) };
+    let changed = false;
+    for (const p of active) {
+      if (online.has(p.id)) {
+        if (away[p.id]) {
+          delete away[p.id];
+          changed = true;
+        }
+      } else if (!away[p.id]) {
+        away[p.id] = now;
+        changed = true;
       }
     }
+    const inGame = room.status === 'PLAYING' || room.status === 'COUNTDOWN';
+    const limit = inGame ? AWAY_IN_GAME_MS : AWAY_IN_LOBBY_MS;
+    // in a round only someone still playing holds the others up; whoever finished just waits for results
+    const done = inGame ? await this.allProgress(room.id) : {};
+    const gone = active.filter((p) => away[p.id] && now - away[p.id] >= limit && !done[p.id]?.finishedAt);
+    if (!gone.length) {
+      if (changed) {
+        room.awaySince = away;
+        await this.redis.set(`room:${room.id}`, JSON.stringify(room)); // no save(): being away is not activity
+      }
+      return;
+    }
+    for (const p of gone) delete away[p.id];
+    room.awaySince = away;
+    if (!inGame && gone.some((p) => p.id === room.hostId)) return this.closeInternal(room.id, 'HOST_LEFT');
+    for (const p of gone) {
+      if (inGame) {
+        p.left = true;
+        if (p.id === room.hostId) room.hostLeft = true;
+      } else {
+        room.players = room.players.filter((x) => x.id !== p.id);
+        if ((await this.redis.get(`userroom:${p.id}`)) === room.id) await this.redis.del(`userroom:${p.id}`);
+        this.rt.leaveRoom(p.id, room.id);
+      }
+      this.rt.toRoom(room.id, 'room:player-gone', { roomId: room.id, user: { id: p.id, displayName: p.displayName, avatar: p.avatar }, reason: 'OFFLINE' });
+    }
+    if (!room.players.some((p) => !p.left)) return this.closeInternal(room.id, 'EMPTY');
+    await this.save(room);
+    await this.broadcastRoom(room);
+    if (inGame) await this.maybeFinishEarly(room);
+    this.lobbyChanged();
   }
 
   async get(roomId: string): Promise<LiveRoom | null> {
@@ -168,6 +231,7 @@ export class GameService implements OnApplicationBootstrap {
       settings: room.settings,
       startAt: room.startAt ?? null,
       endsAt: room.endsAt ?? null,
+      closesAt: room.kind === 'MULTI' && room.status === 'WAITING' ? (room.waitingSince ?? room.createdAt) + WAIT_START_MS : null,
       currentIdx: room.currentIdx ?? null,
       qStartAt: room.qStartAt ?? null,
       qEndsAt: room.qEndsAt ?? null,
@@ -291,6 +355,7 @@ export class GameService implements OnApplicationBootstrap {
       players: [this.player(user)],
       createdAt: Date.now(),
       lastActivity: Date.now(),
+      waitingSince: Date.now(),
       kind: 'MULTI',
       gameId: row.id,
     };
@@ -329,6 +394,7 @@ export class GameService implements OnApplicationBootstrap {
         let dirty = false;
         if (me.left && room.status === 'PLAYING') {
           me.left = false;
+          if (me.id === room.hostId) room.hostLeft = undefined; // came back before the round ended
           dirty = true;
         }
         // name/avatar may have changed since joining (e.g. picked right after sign-up)
@@ -414,6 +480,8 @@ export class GameService implements OnApplicationBootstrap {
         await this.broadcastRoom(room);
       } else if (room.status === 'PLAYING' || room.status === 'COUNTDOWN') {
         room.players[idx].left = true;
+        const gone = room.players[idx];
+        this.rt.toRoom(roomId, 'room:player-gone', { roomId, user: { id: gone.id, displayName: gone.displayName, avatar: gone.avatar }, reason: 'LEFT' });
         // mid-round the game goes on for the others; the room closes once the results are out
         if (room.hostId === userId && room.kind === 'MULTI') room.hostLeft = true;
         await this.save(room);
@@ -675,6 +743,8 @@ export class GameService implements OnApplicationBootstrap {
         room.results = undefined;
         room.startAt = room.endsAt = room.currentIdx = room.qStartAt = room.qEndsAt = undefined;
         room.hostLeft = undefined;
+        room.waitingSince = Date.now();
+        room.awaySince = undefined;
         await this.save(room);
         await this.redis.del(`room:${roomId}:qs`, `room:${roomId}:prog`);
         const m = this.redis.multi();
@@ -766,7 +836,7 @@ export class GameService implements OnApplicationBootstrap {
     return this.withLock(roomId, () => this.closeInternal(roomId, 'ADMIN'));
   }
 
-  private async closeInternal(roomId: string, reason: 'ADMIN' | 'EMPTY' | 'IDLE' | 'HOST_LEFT') {
+  private async closeInternal(roomId: string, reason: 'ADMIN' | 'EMPTY' | 'IDLE' | 'HOST_LEFT' | 'NOT_STARTED') {
     const room = await this.get(roomId);
     this.clearTimer(roomId);
     const m = this.redis.multi().srem('rooms:live', roomId).del(`room:${roomId}`, `room:${roomId}:qs`, `room:${roomId}:prog`);
@@ -779,12 +849,12 @@ export class GameService implements OnApplicationBootstrap {
       .set({ status: 'CLOSED', endedAt: new Date() })
       .where(and(inArray(rooms.id, [...new Set([roomId, room?.gameId ?? roomId])]), inArray(rooms.status, ['WAITING', 'PLAYING'])));
     this.rt.toRoom(roomId, 'room:closed', { roomId, reason });
-    if (room && room.kind === 'MULTI' && (reason === 'ADMIN' || reason === 'HOST_LEFT')) {
+    if (room && room.kind === 'MULTI' && (reason === 'ADMIN' || reason === 'HOST_LEFT' || reason === 'NOT_STARTED')) {
       const ids = room.players.filter((p) => !p.left && p.id !== (reason === 'HOST_LEFT' ? room.hostId : '')).map((p) => p.id);
       const online = await this.presence.onlineSet(ids);
       this.push.send(
         ids.filter((id) => !online.has(id)),
-        { title: 'اتاق بسته شد', body: `اتاق «${room.name}» ${reason === 'ADMIN' ? 'توسط مدیر حذف شد' : 'با خروج سازنده بسته شد'}؛ می‌توانی به اتاق دیگری بروی`, url: '/', tag: `room-${roomId}` },
+        { title: 'اتاق بسته شد', body: `اتاق «${room.name}» ${reason === 'ADMIN' ? 'توسط مدیر حذف شد' : reason === 'NOT_STARTED' ? 'چون ۵ دقیقه شروع نشد بسته شد' : 'با خروج سازنده بسته شد'}؛ می‌توانی به اتاق دیگری بروی`, url: '/', tag: `room-${roomId}` },
       );
     }
     this.rt.server?.in(`room:${roomId}`).socketsLeave(`room:${roomId}`);

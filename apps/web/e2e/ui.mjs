@@ -140,6 +140,13 @@ try {
   await guest.goto(`${WEB}/`);
   await guest.getByRole('button', { name: 'ورود با کد' }).click();
   await sleep(500);
+  {
+    // a compact dialog in the middle of the screen (not a bottom sheet)
+    const box = await guest.locator('[data-dialog]').boundingBox();
+    const vp = guest.viewportSize();
+    check(box && Math.abs(box.y + box.height / 2 - vp.height / 2) < vp.height * 0.12 && box.height < vp.height * 0.6, 'room-code dialog is centred and compact');
+    await shot(guest, '02-join-code-dialog');
+  }
   await guest.keyboard.type(roomCode);
   await guest.waitForURL(/\/room\//);
   await host.getByText('Reza').first().waitFor();
@@ -256,6 +263,9 @@ try {
   const [ho, go] = [await order(host), await order(guest)];
   check(ho && ho === go, `both players see the same ranking (${ho})`);
   await shot(host, '04-results');
+  await guest.locator('[data-mistakes-nudge]').waitFor({ timeout: 5000 });
+  check((await guest.locator('[data-mistakes-nudge]').getAttribute('href')) === '/mistakes', 'after the game the mistakes notebook is suggested');
+  await shot(guest, '04-results-mistakes-nudge');
   await host.getByRole('button', { name: 'بررسی هوشمند' }).click();
   await sleep(1200);
   await shot(host, '05-review');
@@ -272,6 +282,8 @@ try {
   check(new URL(guest.url()).pathname === roomPath && new URL(host.url()).pathname === roomPath, 'both players are back in the same room');
   await sleep(600);
   await shot(host, '05-rematch-lobby');
+  await host.locator('[data-close-countdown]').waitFor({ timeout: 5000 });
+  check(/۴:|۵:/.test(await host.locator('[data-close-countdown]').innerText()), 'waiting room shows when it closes if not started (5 minutes)');
 
   step = 'friends by 6-digit code';
   console.log(step);
@@ -283,6 +295,12 @@ try {
   await guest.goto(`${WEB}/friends`);
   await guest.getByLabel('افزودن دوست').first().click();
   await sleep(500);
+  {
+    const box = await guest.locator('[data-dialog]').boundingBox();
+    const vp = guest.viewportSize();
+    check(box && Math.abs(box.y + box.height / 2 - vp.height / 2) < vp.height * 0.12, 'add-friend dialog is centred');
+    await shot(guest, '09-add-friend-dialog');
+  }
   await guest.keyboard.type(saraCode);
   await guest.locator('[data-friend]').filter({ hasText: 'Sara' }).waitFor({ timeout: 8000 });
   check(true, 'Reza added Sara by her code');
@@ -346,6 +364,22 @@ try {
   await guest.locator('[data-chat-item]').first().waitFor();
   check((await guest.locator('[data-chat-item]').count()) >= 2, 'chat list shows private and room chats');
   await shot(guest, '13-chats');
+  {
+    step = 'delete a chat from my list';
+    console.log(step);
+    const before = await guest.locator('[data-chat-item]').count();
+    const id = await guest.locator('[data-chat-delete]').last().getAttribute('data-chat-delete');
+    await guest.locator(`[data-chat-delete="${id}"]`).click();
+    await guest.locator('[data-dialog] [data-chat-delete-confirm]').waitFor();
+    await sleep(400);
+    await shot(guest, '13-chats-delete-dialog');
+    await guest.locator('[data-chat-delete-confirm]').click();
+    await guest.locator(`[data-chat-item="${id}"]`).waitFor({ state: 'detached', timeout: 5000 });
+    check((await guest.locator('[data-chat-item]').count()) === before - 1, 'chat removed from my list');
+    await guest.reload();
+    await guest.locator('[data-chat-item]').first().waitFor();
+    check((await guest.locator(`[data-chat-item="${id}"]`).count()) === 0, 'stays removed after reload');
+  }
 
   step = 'other pages';
   console.log(step);
@@ -353,6 +387,26 @@ try {
     await host.goto(`${WEB}${path}`);
     await sleep(1200);
     check(new URL(host.url()).pathname === path, `${path} opens`);
+    if (path === '/leaderboard') {
+      await host.locator('[data-leaderboard="v2"] [data-lb-podium]').waitFor();
+      await sleep(1400);
+      await shot(host, '18-leaderboard');
+      const rows = await host.locator('[data-lb-row]').count();
+      // long list: scroll to the very end; the last row must be reachable and nothing wider than the screen
+      await host.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+      await sleep(700);
+      const last = rows ? await host.locator('[data-lb-row]').last().boundingBox() : null;
+      const vp = host.viewportSize();
+      check(rows < 1 || (last && last.y + last.height <= vp.height), `leaderboard scrolls to its last row (${rows + 3} players)`);
+      const wide = await host.evaluate(() => [...document.querySelectorAll('[data-leaderboard] *, [data-lb-list] *')].filter((e) => e.getBoundingClientRect().right > innerWidth + 1).length);
+      check(wide === 0, 'leaderboard has nothing wider than the screen');
+      await shot(host, '18-leaderboard-bottom');
+      await host.locator('[data-lb-tab="top"]').click();
+      await sleep(1300);
+      await host.evaluate(() => window.scrollTo(0, 0));
+      await sleep(300);
+      await shot(host, '18-leaderboard-alltime');
+    }
     if (path === '/profile') {
       // design 1 «کارت قهرمان»: hero card, masked phone, stats, level picker and settings rows
       await host.locator('[data-profile="hero-v1"] [data-profile-stats] .text-xl').first().waitFor();

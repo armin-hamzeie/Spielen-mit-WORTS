@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api, errMsg } from '@/lib/api';
 import { emitAck } from '@/lib/socket';
 import { fa } from '@/lib/fa';
-import { Sheet, Spinner } from './ui';
+import { Dialog, Spinner } from './ui';
 import { buzz } from '@/lib/feedback';
 
 /** 4-digit room code entry. With `roomId`, joins that room from the list; otherwise looks the code up. */
@@ -26,7 +26,7 @@ export function JoinCodeSheet({ open, onClose, roomId, roomName }: { open: boole
   }
   useEffect(() => {
     if (!open) return;
-    const t = setTimeout(() => ref.current?.focus(), 350);
+    const t = setTimeout(() => ref.current?.focus(), 200);
     return () => clearTimeout(t);
   }, [open]);
 
@@ -56,7 +56,7 @@ export function JoinCodeSheet({ open, onClose, roomId, roomName }: { open: boole
   }
 
   return (
-    <Sheet open={open} onClose={onClose} title={roomName ? `ورود به «${roomName}»` : 'ورود با کد اتاق'}>
+    <Dialog open={open} onClose={onClose} title={roomName ? `ورود به «${roomName}»` : 'ورود با کد اتاق'} icon="🔑">
       <p className="text-center text-sm text-slate-500">کد ۴ رقمی را از سازنده‌ی اتاق بگیر.</p>
       <div className="relative mx-auto mt-5 w-fit" dir="ltr" onClick={() => ref.current?.focus()}>
         <input ref={ref} aria-label="کد اتاق" inputMode="numeric" value={code} onChange={(e) => onChange(e.target.value)} className="absolute inset-0 opacity-0" />
@@ -75,6 +75,6 @@ export function JoinCodeSheet({ open, onClose, roomId, roomName }: { open: boole
         </div>
       </div>
       <div className="mt-4 h-6 text-center text-sm font-semibold text-bad">{busy ? <Spinner className="text-brand-500" /> : error}</div>
-    </Sheet>
+    </Dialog>
   );
 }

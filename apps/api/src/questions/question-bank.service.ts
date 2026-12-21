@@ -33,7 +33,12 @@ export class QuestionBankService {
     return settings.types.length ? settings.types : [...QUESTION_TYPES];
   }
 
-  async build(level: Level, settings: RoomSettings): Promise<QuestionSnapshot[]> {
+  /**
+   * `avoid`: question keys this player should not see again (daily challenge: answered correctly before).
+   * They are only used when nothing fresh is left, so a round is never short.
+   */
+  async build(level: Level, settings: RoomSettings, avoid?: Set<string>): Promise<QuestionSnapshot[]> {
+    const fresh = (q: QuestionSnapshot) => !avoid?.has(q.key);
     const types = QuestionBankService.typesFor(settings);
     const count = settings.questionCount;
     const levels = this.levelsFor(level);
@@ -47,7 +52,7 @@ export class QuestionBankService {
       const wordRows = await this.db.select().from(words).where(and(eq(words.level, lv), eq(words.active, true)));
       for (const t of types) {
         const pool = pools.get(t) ?? [];
-        if (pool.length >= count) continue;
+        if (pool.filter(fresh).length >= count) continue;
         for (const q of shuffle(handWritten.filter((h) => h.type === t))) {
           pool.push({
             key: `q:${q.id}`,
@@ -63,6 +68,8 @@ export class QuestionBankService {
         pools.set(t, pool);
       }
     }
+    // fresh questions first (keeping the shuffled order), already-mastered ones only as a last resort
+    if (avoid?.size) for (const [t, pool] of pools) pools.set(t, [...pool.filter(fresh), ...pool.filter((q) => !fresh(q))]);
 
     // Only the chosen types ever appear. Classic: round-robin for a fair mix; Mix: a random type for every question.
     const used = new Set<string>();

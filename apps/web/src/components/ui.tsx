@@ -3,9 +3,9 @@ import clsx from 'clsx';
 import { AnimatePresence, motion, useDragControls } from 'motion/react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { ReactNode, useEffect } from 'react';
+import { ReactNode, useEffect, useState } from 'react';
 import { fa } from '@/lib/fa';
-import { IBack, IChat, IHome, ITrophy, IUser, IUsers } from './Icons';
+import { IBack, IChat, IClose, IHome, ITrophy, IUser, IUsers } from './Icons';
 import { useSocial } from './social';
 
 /** Mobile-first frame: full screen on phones, a centred phone-width column on larger screens. */
@@ -123,6 +123,64 @@ export function Sheet({ open, onClose, children, title, footer }: { open: boolea
               {children}
             </div>
             {footer && <div className="flex-none border-t border-slate-100 bg-white px-5 pt-3 safe-bottom" data-sheet-footer>{footer}</div>}
+          </motion.div>
+        </div>
+      )}
+    </AnimatePresence>
+  );
+}
+
+/**
+ * Compact dialog in the middle of the screen (scale + fade spring). It stays centred in the part of the
+ * screen the keyboard leaves visible, so a code field never hides behind the keyboard.
+ */
+export function Dialog({ open, onClose, children, title, icon, className }: { open: boolean; onClose: () => void; children: ReactNode; title?: string; icon?: ReactNode; className?: string }) {
+  const [vh, setVh] = useState<number | null>(null);
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    window.addEventListener('keydown', onKey);
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const vv = window.visualViewport;
+    const fit = () => setVh(vv ? vv.height : null);
+    const raf = requestAnimationFrame(fit);
+    vv?.addEventListener('resize', fit);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener('keydown', onKey);
+      vv?.removeEventListener('resize', fit);
+      document.body.style.overflow = prev;
+    };
+  }, [open, onClose]);
+  return (
+    <AnimatePresence>
+      {open && (
+        <div className="fixed inset-x-0 top-0 z-50 grid h-dvh place-items-center p-5" style={vh ? { height: vh } : undefined}>
+          <motion.div className="absolute inset-0 bg-brand-900/55 backdrop-blur-[3px]" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onClick={onClose} />
+          <motion.div
+            role="dialog"
+            aria-modal
+            aria-label={title}
+            data-dialog
+            className={clsx('relative w-full max-w-[22rem] rounded-[1.75rem] bg-white px-5 pt-6 pb-5 text-slate-800 shadow-[0_24px_60px_-12px_rgba(20,30,90,0.45)]', className)}
+            initial={{ opacity: 0, scale: 0.86, y: 18 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.92, y: 10 }}
+            transition={{ type: 'spring', stiffness: 460, damping: 32 }}
+          >
+            <button onClick={onClose} aria-label="بستن" className="absolute top-3 left-3 grid size-8 place-items-center rounded-full bg-slate-100 text-slate-500 active:scale-95" data-dialog-close>
+              <IClose size={16} />
+            </button>
+            {icon && (
+              <motion.div initial={{ scale: 0.4, rotate: -20 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: 'spring', stiffness: 420, damping: 16, delay: 0.05 }} className="mx-auto -mt-1 mb-2 grid size-14 place-items-center rounded-2xl bg-gradient-to-br from-brand-500 to-brand-700 text-2xl text-white shadow-lg shadow-brand-600/30">
+                {icon}
+              </motion.div>
+            )}
+            {title && <h2 className="text-center text-lg font-extrabold text-brand-800">{title}</h2>}
+            <div className="mt-2" data-dialog-body>
+              {children}
+            </div>
           </motion.div>
         </div>
       )}

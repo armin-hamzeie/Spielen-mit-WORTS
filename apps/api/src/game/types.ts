@@ -39,6 +39,10 @@ export interface LiveRoom {
   gameId?: string;
   /** the host left during a round: the room closes once the results are out */
   hostLeft?: boolean;
+  /** when the room last started waiting for a round (created or «یک دست دیگر»): closes if not started in time */
+  waitingSince?: number;
+  /** players whose app is closed (no connection), since when; cleared when they come back */
+  awaySince?: Record<string, number>;
 }
 
 export interface Progress {
@@ -69,8 +73,22 @@ export interface PlayerResult {
   left?: boolean;
 }
 
+/** timing override for tests only (e.g. ROOM_WAIT_START_MS=4000); production uses the defaults */
+function envMs(name: string, def: number) {
+  const v = Number(process.env[name]);
+  return Number.isFinite(v) && v > 0 ? v : def;
+}
+
 export const COUNTDOWN_MS = 3500;
 export const FEEDBACK_MS = 900;
 export const GRACE_MS = 1500;
 export const MAX_PLAYERS = 5;
 export const REVEAL_MS = 2600;
+/** a waiting room that is not started within this time is closed and its players released */
+export const WAIT_START_MS = envMs('ROOM_WAIT_START_MS', 5 * 60_000);
+/** a finished room nobody brings back to a new round is closed after this time */
+export const FINISHED_IDLE_MS = envMs('ROOM_FINISHED_IDLE_MS', 10 * 60_000);
+/** a player whose app stays closed this long during a round no longer holds up the results */
+export const AWAY_IN_GAME_MS = envMs('ROOM_AWAY_IN_GAME_MS', 20_000);
+/** …and this long in the waiting room or between rounds: released (the host's room closes) */
+export const AWAY_IN_LOBBY_MS = envMs('ROOM_AWAY_IN_LOBBY_MS', 60_000);

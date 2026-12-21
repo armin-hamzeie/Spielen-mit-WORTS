@@ -102,6 +102,8 @@ export interface RoomState {
   settings: RoomSettings;
   startAt: number | null;
   endsAt: number | null;
+  /** waiting room only: when it closes if the game has not started */
+  closesAt?: number | null;
   currentIdx: number | null;
   qStartAt: number | null;
   qEndsAt: number | null;

@@ -36,6 +36,13 @@
       "when": 1797504151507,
       "tag": "0004_pictures_mix_chat_announcements",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797863596538,
+      "tag": "0005_chat_clear",
+      "breakpoints": true
     }
   ]
 }

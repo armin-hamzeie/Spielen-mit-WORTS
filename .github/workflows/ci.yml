@@ -65,9 +65,16 @@ jobs:
       - name: Push notifications reach users who are not in the app
         working-directory: apps/api
         run: node test/push.mjs /tmp/api.log
+      - name: Room lifecycle (app closed mid-round, host gone, 5-minute close, rematch, delete chat, daily repeats)
+        working-directory: apps/api
+        run: |
+          # a second API with short timings (same database and Redis), started after the first one migrated
+          PORT=4102 ROOM_SWEEP_MS=500 ROOM_WAIT_START_MS=5000 ROOM_AWAY_IN_GAME_MS=2500 ROOM_AWAY_IN_LOBBY_MS=3000 node dist/main.js > /tmp/api-life.log 2>&1 &
+          for i in $(seq 1 30); do curl -sf localhost:4102/api/health && break; sleep 1; done
+          API=http://localhost:4102 node test/lifecycle.mjs /tmp/api-life.log
       - name: API log
         if: always()
-        run: tail -n 100 /tmp/api.log
+        run: tail -n 100 /tmp/api.log; tail -n 40 /tmp/api-life.log || true
 
   web:
     name: Web · lint, type check, build, UI e2e
